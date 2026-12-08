@@ -8,11 +8,12 @@ import sys
 
 from common import ROOT
 from next_phase import INCUMBENT, SCENES
+from runcfg import parse_sets
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=('shield', 'ppo', 'dwa', 'mpc', 'vo', 'planner', 'hold', 'adaptive'))
+    parser.add_argument('mode', choices=('shield', 'ppo', 'dwa', 'mpc', 'vo', 'planner', 'hold', 'adaptive', 'oracle', 'intent'))
     parser.add_argument('--tag', required=True)
     parser.add_argument('--phase', choices=('val', 'test'), default='val')
     parser.add_argument('--scenes', nargs='+', choices=SCENES, default=list(SCENES))
@@ -26,11 +27,13 @@ def main():
     parser.add_argument('--audit', action='store_true')
     parser.add_argument('--risk-attention', type=float, default=0.)
     parser.add_argument('--risk-residual')
+    parser.add_argument('--set', action='append', default=[],
+                        help='extra simulator override, e.g. unicycle.v_min=-0.22 (recorded in each JSON)')
     args = parser.parse_args()
     if args.mode == 'dwa':
         controller = ['--baseline', 'dwa']
-    elif args.mode == 'planner':
-        controller = ['--predictive', 'planner']
+    elif args.mode in ('planner', 'oracle', 'intent'):
+        controller = ['--predictive', args.mode]
     else:
         controller = ['--run', INCUMBENT]
         if args.mode == 'shield':
@@ -48,12 +51,15 @@ def main():
                             shield=args.mode == 'shield',
                             predictive=None if args.mode in ('ppo', 'dwa', 'shield') else args.mode,
                             risk_attention=args.risk_attention, risk_residual=args.risk_residual)
+            overrides = record['meta'].get('overrides', {})
             if record['summary']['episodes'] != args.episodes or any(
                     record['meta'].get(k, 0. if k == 'risk_attention' else None) != v
-                    for k, v in settings.items()):
+                    for k, v in settings.items()) or any(
+                    overrides.get(k, object()) != v for k, v in parse_sets(args.set).items()):
                 raise SystemExit(f'Existing {output} has different settings. Choose a new tag.')
             continue
-        command = [*controller, *SCENES[scene], '--cpu', '--set', 'unicycle.empty_episode_prob=0',
+        extra = [item for override in args.set for item in ('--set', override)]
+        command = [*controller, *SCENES[scene], '--cpu', '--set', 'unicycle.empty_episode_prob=0', *extra,
                    '--episodes', args.episodes, '--num-envs', args.num_envs, '--phase', args.phase,
                    '--seed-offset', args.seed_offset, '--horizon', args.horizon,
                    '--uncertainty', args.uncertainty, '--track-noise', args.noise, '--track-delay', args.delay,

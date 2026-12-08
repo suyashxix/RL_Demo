@@ -187,6 +187,11 @@ def evaluate_nn(actor_critic, cfg, env_name, episodes, phase='test', num_envs=16
         from predictive import AdaptivePredictiveShield, PredictiveShield
         options = predictive.copy()
         model = AdaptivePredictiveShield if options.pop('adaptive', False) else PredictiveShield
+        oracle = options.pop('oracle', None)
+        if oracle:
+            from oracle import IntentPlanner, OraclePlanner
+            model = OraclePlanner if oracle == 'oracle' else IntentPlanner
+            options.pop('planner_only', None)
         planner = model(cfg.humans.radius_range[1], cfg.env.time_step * base.envs[0].pred_interval, **options)
     histories = [deque(maxlen=delay + 1) for _ in range(num_envs)]
     policy_ms, planner_ms = [], []
@@ -223,6 +228,8 @@ def evaluate_nn(actor_critic, cfg, env_name, episodes, phase='test', num_envs=16
                 selected = []
                 snapshots = []
                 for i, env in enumerate(base.envs):
+                    if hasattr(planner, 'prepare'):
+                        planner.prepare(env)  # simulation-only ground truth, outside the timed call
                     start = perf_counter()
                     chosen = planner.select(proposals[i], robots[i], edges[i], env.unicycle_cmd, env.actuator)
                     planner_ms.append(1e3 * (perf_counter() - start))
@@ -313,7 +320,9 @@ def main():
     ap.add_argument('--in-corrected-sim', action='store_true', help='evaluate a legacy policy in the corrected sim')
     ap.add_argument('--stochastic', action='store_true')
     ap.add_argument('--shield', action='store_true', help='filter PPO actions through observation-only DWA')
-    ap.add_argument('--predictive', choices=['mpc', 'vo', 'planner', 'hold', 'adaptive'])
+    ap.add_argument('--predictive', choices=['mpc', 'vo', 'planner', 'hold', 'adaptive', 'oracle', 'intent'],
+                    help='oracle: planner-only with true pedestrian futures (headroom reference, one lane); '
+                         'intent: planner-only knowing current goals and speeds but not interactions')
     ap.add_argument('--horizon', type=float, default=2.5)
     ap.add_argument('--uncertainty', type=float, default=0.035)
     ap.add_argument('--seed-offset', type=int, default=0)
@@ -336,8 +345,10 @@ def main():
         ap.error('Collision-state audit requires a shield or predictive controller')
     if a.phase in ('val', 'test') and a.seed_offset + a.episodes > 1000:
         ap.error('Seed panel must stay within the chosen validation or held-out block')
-    if not (a.run or a.baseline or a.predictive == 'planner'):
-        ap.error('Provide --run, --baseline or --predictive planner')
+    if not (a.run or a.baseline or a.predictive in ('planner', 'oracle', 'intent')):
+        ap.error('Provide --run, --baseline or --predictive planner/oracle')
+    if a.predictive in ('oracle', 'intent') and (a.num_envs != 1 or a.track_noise or a.track_delay or a.audit):
+        ap.error('Oracle forecasts need one lane (shared goal-change RNG) and no observation perturbations')
     if a.baseline and (a.predictive or a.track_noise or a.track_delay or a.audit):
         ap.error('Use native PPO or planner-only for predictive control and observation perturbations')
     if a.risk_residual and (not a.run or a.baseline or a.predictive == 'planner' or a.in_corrected_sim):
@@ -385,7 +396,7 @@ def main():
         from rl.networks.model import Policy
         from vec import InProcessVecEnv
         actor_critic = None
-        if a.predictive != 'planner':
+        if a.predictive not in ('planner', 'oracle', 'intent'):
             probe = InProcessVecEnv(env_name, cfg, 1, 0, a.phase)
             actor_critic = Policy(probe.observation_space.spaces, probe.action_space, base_kwargs=args,
                                   base=cfg.robot.policy).to(device)
@@ -396,6 +407,8 @@ def main():
             sequences=a.predictive != 'hold', adaptive=a.predictive == 'adaptive')
         if a.predictive == 'planner':
             predictive['planner_only'] = True
+        if a.predictive in ('oracle', 'intent'):
+            predictive['oracle'] = a.predictive
         residual = None
         if a.risk_residual:
             from risk_student import RiskResidual

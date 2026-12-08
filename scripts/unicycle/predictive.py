@@ -45,8 +45,11 @@ def closest_approach(relative_position, relative_velocity, horizon):
 
 
 @lru_cache(maxsize=32)
-def maneuver_bank(steps, dt, vmax, wmax, sequences):
+def maneuver_bank(steps, dt, vmax, wmax, sequences, vmin=0.):
     grid = command_grid(0., vmax, wmax, 4, 9)
+    if vmin < 0:
+        # Backing away, straight or turning; only offered when the drive model allows reverse.
+        grid = np.concatenate((grid, command_grid(vmin, 0.5 * vmin, wmax, 2, 9)))
     holds = np.broadcast_to(grid[:, None], (len(grid), steps, 2))
     if not sequences:
         return holds
@@ -87,20 +90,25 @@ class PredictiveShield:
         self.planner_only = planner_only
         self.sequences = sequences
 
+    def forecast(self, spatial_edges, times):
+        """Robot-relative pedestrian positions [human, time, xy] and optional per-pedestrian radii."""
+        return pedestrian_paths(spatial_edges, times, self.prediction_dt), None
+
     def select(self, proposed, robot_node, spatial_edges, command, actuator, audit=False):
         x, y, radius, gx, gy, _, theta = np.asarray(robot_node).reshape(-1)[:7]
         steps = max(1, round(self.horizon / actuator.dt))
         times = actuator.h * np.arange(steps * actuator.p.substeps + 1)
-        humans = pedestrian_paths(spatial_edges, times, self.prediction_dt)
+        humans, radii = self.forecast(spatial_edges, times)
         if not len(humans):
             return (proposed, False, {}) if audit else (proposed, False)
-        body = radius + self.pedestrian_radius
-        reach = command.v_max * times[-1] + body + 0.06 + self.uncertainty * times[-1]
+        # Per-pedestrian combined radius; a constant unless the forecast supplies true radii.
+        body = radius + (np.full(len(humans), self.pedestrian_radius) if radii is None else radii)
+        reach = command.v_max * times[-1] + body.max() + 0.06 + self.uncertainty * times[-1]
         if not audit and np.all(np.any((humans.min(axis=1) > reach) | (humans.max(axis=1) < -reach), axis=1)):
             return proposed, False
         goal = np.array([gx - x, gy - y])
         term = copy(command)(proposed)
-        required = np.clip(np.linalg.norm(humans[:, 0], axis=-1).min() - body - 0.005, 0., 0.06)
+        required = np.clip((np.linalg.norm(humans[:, 0], axis=-1) - body).min() - 0.005, 0., 0.06)
         moving = np.linalg.norm(humans[:, 1] - humans[:, 0], axis=-1) > 0.05 * actuator.h
         padding = self.uncertainty * moving[:, None] * times[1:]
 
@@ -109,14 +117,14 @@ class PredictiveShield:
             xy = np.concatenate((np.zeros((len(poses), 1, 2)), poses[..., :2]), axis=1)
             r = humans[None] - xy[:, None]
             _, distances = closest_approach(r[..., :-1, :], np.diff(r, axis=2), 1.)
-            gap = distances - body
+            gap = distances - body[None, :, None]
             return poses, gap.min(axis=1), (gap - padding).min(axis=1)
 
         proposal = np.broadcast_to(term, (1, steps, 2))
         first_pose, first_gap, first_robust = predict(proposal)
         if first_robust.min() >= required and not (audit or self.planner_only):
             return proposed, False
-        desired = maneuver_bank(steps, actuator.dt, command.v_max, command.w_max, self.sequences)
+        desired = maneuver_bank(steps, actuator.dt, command.v_max, command.w_max, self.sequences, command.v_min)
         candidates = feasible_commands(desired, command)
         poses, gaps, robust = predict(candidates)
         last = poses[:, -1]
@@ -129,7 +137,7 @@ class PredictiveShield:
             robot_velocity = (poses[:, -1, :2] - poses[:, -2, :2]) / actuator.h
             rel = humans[:, -1] - last[:, None, :2]
             _, separation = closest_approach(rel, human_velocity - robot_velocity[:, None], 1.)
-            cost += 0.8 * np.maximum(0., body + 0.15 - separation).max(axis=1)
+            cost += 0.8 * np.maximum(0., body[None] + 0.15 - separation).max(axis=1)
         safe = robust.min(axis=1) >= required
         if np.any(safe):
             best = int(np.argmin(np.where(safe, cost, np.inf)))
@@ -160,7 +168,7 @@ class PredictiveShield:
             'escape_while_moving': bool(np.any((v > 0.03) & (clearance >= 0))),
             # A sufficient impossibility witness *under this forecast*, even allowing
             # arbitrary direction and immediate full speed from the current pose.
-            'reach_disk_covered': bool(np.any(reach_envelope < body)),
+            'reach_disk_covered': bool(np.any(reach_envelope < body[:, None])),
             'reach_disk_covered_small_radius': bool(np.any(reach_envelope < radius + 0.25)),
             'first_pose': first_pose[0, actuator.p.substeps - 1].tolist(),
         }
