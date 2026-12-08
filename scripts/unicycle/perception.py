@@ -126,19 +126,44 @@ class LidarPersonModel:
         return robot_xy + np.stack((radius * np.cos(angle), radius * np.sin(angle)), axis=1)
 
 
+class ConfirmedTracker:
+    """Kalman tracker plus confirmation and freshness rules; shared by the simulator and the robot runtime."""
+
+    def __init__(self, model):
+        m = self.model = model
+        self.tracker = Tracker(m.tracks, gate=m.gate, expiry=m.expiry,
+                               measurement_std=m.measurement_std, process_std=m.process_std)
+        self.hits = np.zeros(m.tracks, int)
+
+    def update(self, detections, stamp):
+        """Associate one scan's world-frame detections; returns the slots re-assigned to new people."""
+        reused = self.tracker.update(detections, stamp)
+        self.hits[reused] = 0
+        self.hits[self.tracker.seen] += 1
+        return reused
+
+    def tracks(self, now):
+        """Confirmed, recently updated tracks: slot ids, positions and velocities extrapolated to now."""
+        t = self.tracker
+        age = now - t.last
+        alive = (self.hits >= self.model.confirm_hits) & (age <= self.model.max_age)
+        ids = np.flatnonzero(alive)
+        position = t.state[ids, :2] + t.state[ids, 2:] * age[ids, None]
+        return ids, position, t.state[ids, 2:].copy()
+
+
 class LanePerception:
     """Detector and tracker state for one simulator lane, reset with each episode."""
 
-    def __init__(self, model):
+    def __init__(self, model, on_scan=None):
         self.model = model
         self.tracker = None
+        self.on_scan = on_scan        # optional callback(stamp, detections), e.g. a robot runtime under test
 
     def reset(self, env):
         m = self.model
         self.rng = np.random.default_rng([int(env.rand_seed), 7919])
-        self.tracker = Tracker(m.tracks, gate=m.gate, expiry=m.expiry,
-                               measurement_std=m.measurement_std, process_std=m.process_std)
-        self.hits = np.zeros(m.tracks, int)
+        self.tracker = ConfirmedTracker(m)
         self.clutter = self.rng.uniform(-m.clutter_box, m.clutter_box, (self.rng.poisson(m.clutter_mean), 2))
         self.last = None              # (time, robot_xy, people) at the previous control tick
         self.next_scan = None
@@ -159,22 +184,15 @@ class LanePerception:
             w = 0. if now <= t0 else (self.next_scan - t0) / (now - t0)
             detections = self.model.detect(robot0 + w * (robot - robot0), people0 + w * (people - people0),
                                            self.clutter, self.rng)
-            reused = self.tracker.update(detections, self.next_scan)
-            self.hits[reused] = 0
-            self.reused |= reused
-            self.hits[self.tracker.seen] += 1
+            self.reused |= self.tracker.update(detections, self.next_scan)
+            if self.on_scan is not None:
+                self.on_scan(self.next_scan, detections)
             self.next_scan += period
         self.last = (now, robot, people)
         return now
 
     def tracks(self, now):
-        """Confirmed, recently updated tracks: slot ids, positions and velocities extrapolated to now."""
-        t = self.tracker
-        age = now - t.last
-        alive = (self.hits >= self.model.confirm_hits) & (age <= self.model.max_age)
-        ids = np.flatnonzero(alive)
-        position = t.state[ids, :2] + t.state[ids, 2:] * age[ids, None]
-        return ids, position, t.state[ids, 2:].copy()
+        return self.tracker.tracks(now)
 
 
 class SimulatedPerception:

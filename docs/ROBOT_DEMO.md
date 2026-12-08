@@ -1,0 +1,107 @@
+# Robot demo runbook: native-unicycle PPO on the TurtleBot3 Waffle Pi
+
+This runs the incumbent checkpoint (`unicycle_runs/takeover_20261130_empty_replay_s11`) with the DWA shield on the robot, using a geometric LiDAR leg detector and the same tracker, observation and controller code that `scripts/unicycle/evaluate.py --perception --robot-runtime` evaluates in simulation. Work through the stages in order. Do not skip one because the previous one "looked fine".
+
+## What runs where
+
+Everything runs on the robot's Raspberry Pi (ROS 2 Humble). The laptop is only for watching (RViz, `ros2 topic echo`). A laptop under WSL2 cannot see the robot's ROS 2 traffic by default: enable mirrored networking (`networkingMode=mirrored` under `[wsl2]` in `%UserProfile%\.wslconfig`, then `wsl --shutdown`), allow UDP through the Windows firewall, and use the same `ROS_DOMAIN_ID` on both machines.
+
+```
+/scan ──> waffle_pi.ros2_leg_detector ──> /crowdnav/person_detections (PoseArray, scan frame)
+                                                    │
+/odom, /tf, /crowdnav/goal ──> waffle_pi.ros2_unicycle_policy ──> /crowdnav/cmd_vel_shadow     (stages 2)
+                                                    └──────────────> /crowdnav/cmd_vel_requested (stages 3-4)
+/crowdnav/cmd_vel_requested, /scan, /odom ──> waffle_pi.ros2_safety_gate ──> /crowdnav/cmd_vel_gate_dry_run (stage 3)
+                                                                         └──> /cmd_vel   (stage 4, --arm only)
+```
+
+Only the safety gate ever writes `/cmd_vel`, and only when armed. Nothing else (teleop, Nav2) may publish `/cmd_vel` while it runs.
+
+## Setup on the Pi (once)
+
+Check the hardware first and note the answers: `cat /proc/device-tree/model` (a Pi 4 or newer is expected; on a Pi 3 inference may be too slow) and `echo $LDS_MODEL`.
+
+```bash
+sudo apt install -y build-essential python3-pip git
+git clone <this repository> ~/crowdnav && cd ~/crowdnav && git checkout unicycle-ppo-fix
+python3 -m pip install --user torch numpy scipy gym==0.26.2 pandas opencv-python-headless cython
+python3 -m pip install --user --no-build-isolation ./vendor/Python-RVO2
+source /opt/ros/humble/setup.bash
+python3 -c "import sys; sys.path.insert(0, 'scripts/unicycle'); import runtime; \
+  runtime.UnicycleRuntime('unicycle_runs/takeover_20261130_empty_replay_s11'); print('runtime ok')"
+```
+
+Every command below assumes `cd ~/crowdnav` and `source /opt/ros/humble/setup.bash`, with the normal TurtleBot3 bringup already running.
+
+## Stage 0: recordings (robot still, no policy)
+
+These calibrate the simulator and are worth doing before anything else.
+
+```bash
+# People walk past the stationary robot within 3 m for 1-2 minutes, crossing, approaching, standing.
+ros2 bag record -o walkby /scan /odom /tf /tf_static
+# Step responses (fits in a 1 m clear radius). Record, then run each command, then publish zero.
+ros2 bag record -o steps /cmd_vel /odom
+timeout 1 ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.1}}"
+timeout 1 ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.2}}"
+timeout 1.5 ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist "{angular: {z: 1.0}}"
+ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{}"
+```
+
+## Stage 1: detector only
+
+```bash
+python3 -m waffle_pi.ros2_leg_detector
+ros2 topic echo /crowdnav/person_detections     # or show it in RViz (PoseArray, frame base_scan)
+```
+
+Walk around the robot. Expect one detection per person out to about 2.5 m, fewer near 3 m, none for walls. Note chairs, table legs or bags that are detected as people. They will appear to the policy as standing pedestrians. Detector thresholds can be changed with `--params detector.json` (fields of `LegDetectorParams` in `waffle_pi/leg_detector.py`).
+
+## Stage 2: shadow mode (robot does not move)
+
+```bash
+python3 -m waffle_pi.ros2_unicycle_policy --controller shield --log shadow.jsonl
+ros2 topic echo /odom --once        # note the current x, y; odom starts where the robot booted
+ros2 topic pub --once /crowdnav/goal geometry_msgs/msg/PoseStamped \
+  "{header: {frame_id: odom}, pose: {position: {x: <x + 2.5>, y: <y>}, orientation: {w: 1.0}}}"
+ros2 topic echo /crowdnav/cmd_vel_shadow
+```
+
+Check that: commands point toward the goal; with someone walking in front, the command turns or slows; `/crowdnav/tracks` (RViz, frame `odom`) follows people; and `compute_ms` in `shadow.jsonl` stays well under 200 ms. The node stops and resets itself when odometry or detections are older than 0.5 s, when a new goal arrives, or when the goal is within 0.3 m. Send `shadow.jsonl` back for analysis.
+
+## Stage 3: safety gate, dry run
+
+```bash
+python3 -m waffle_pi.ros2_safety_gate                  # dry run: publishes /crowdnav/cmd_vel_gate_dry_run
+python3 -m waffle_pi.ros2_unicycle_policy --controller shield --enable-requests --log gate_dry.jsonl
+ros2 topic echo /crowdnav/cmd_vel_gate_dry_run
+```
+
+The gate caps every command at 0.10 m/s and 0.5 rad/s, outputs zero when anything is closer than about 0.5 m in any direction (footprint 0.25 + sensor offset 0.064 + margin 0.15 m plus a speed-dependent braking term), and outputs zero unless at least half the beams in every 45 degree sector return a range. Expect zero output in a large open space with distant walls. Confirm it zeroes when someone stands next to the robot and when `ros2 topic pub --once /crowdnav/estop std_msgs/msg/Bool "{data: true}"` is sent (the estop latches until the gate restarts).
+
+## Stage 4: supervised driving at 0.10 m/s
+
+Arming needs a commissioning record. The gate refuses `--arm` without it. Fill in measured values. `supervised_validated` and `firmware_watchdog_tested` are your own attestations that you checked stopping in person and that the robot stops when commands stop arriving.
+
+```json
+{"schema": "waffle_safety_commissioning_v1",
+ "footprint": 0.25, "sensor_offset": 0.064, "margin": 0.15, "latency": 0.5, "braking": 0.3,
+ "supervised_validated": false, "firmware_watchdog_tested": false}
+```
+
+`latency` must be at least 0.5 s and `footprint` at least 0.20 m. Measure braking from the step bag.
+
+```bash
+python3 -m waffle_pi.ros2_safety_gate --arm --safety-calibration commissioning.json
+python3 -m waffle_pi.ros2_unicycle_policy --controller shield --enable-requests --log run01.jsonl
+```
+
+Keep a hand on the power switch. Start with no people, then one person crossing slowly, then walking normally. The policy was trained at 0.22 m/s; at the 0.10 m/s cap it moves less than it plans to, so expect hesitant but safe behaviour. Faster demos require raising the caps inside `waffle_pi/safety.py` deliberately, after this stage works.
+
+## Demo scenario
+
+Use at least 4 m x 4 m of clear floor with walls or boards around it. The policy cannot see walls; only the gate stops for them. Place the goal 2-3 m ahead. Run in order: empty room; one person crossing at walking pace; one person standing on the path; two people crossing. For each, record a log and a phone video, and repeat several times. Compare the success counts with the simulator prediction for the same layout.
+
+## Known limits
+
+The detector and tracker parameters are provisional until fitted to the walk-by bag. Clutter that looks like legs is treated as standing people. Detection beyond about 2.5 m is unreliable with this LiDAR. The policy has no wall or map awareness. This is not a certified safety system. Someone must supervise every powered run.

@@ -173,7 +173,7 @@ def run_episodes(envs, base, act_fn, episodes, num_envs, keep_traj):
 def evaluate_nn(actor_critic, cfg, env_name, episodes, phase='test', num_envs=16, device='cpu', keep_traj=0,
                 adapter=None, stochastic=False, shield=False, predictive=None, seed_offset=0,
                 noise=0., delay=0, audit=False, risk_attention=0., risk_residual=None, gst_side=False,
-                perception=None):
+                perception=None, robot_runtime=None):
     envs, base = make_envs(env_name, cfg, num_envs, seed_offset, phase, device)
     sensed = None
     if perception is not None:
@@ -203,6 +203,13 @@ def evaluate_nn(actor_critic, cfg, env_name, episodes, phase='test', num_envs=16
             model = OraclePlanner if oracle == 'oracle' else IntentPlanner
             options.pop('planner_only', None)
         planner = model(cfg.humans.radius_range[1], cfg.env.time_step * base.envs[0].pred_interval, **options)
+    runtimes = None
+    if robot_runtime is not None:
+        # Each lane is driven by the robot control loop, fed only by simulated scans and odometry.
+        from runtime import UnicycleRuntime
+        runtimes = [UnicycleRuntime(tracking=perception, **robot_runtime) for _ in range(num_envs)]
+        for lane, rt in zip(sensed.lanes, runtimes):
+            lane.on_scan = rt.scan
     histories = [deque(maxlen=delay + 1) for _ in range(num_envs)]
     policy_ms, planner_ms = [], []
 
@@ -217,6 +224,16 @@ def evaluate_nn(actor_critic, cfg, env_name, episodes, phase='test', num_envs=16
             if sensed is not None:
                 # The policy and planners see only simulated detector and tracker output.
                 x = sensed.observe(x, base.envs)
+            if runtimes is not None:
+                actions, flags = [], []
+                for env, rt in zip(base.envs, runtimes):
+                    r = env.robot
+                    speed = r.vx * np.cos(r.theta) + r.vy * np.sin(r.theta)
+                    _, _, info = rt.control(env.global_time, (r.px, r.py, r.theta), (speed, env.last_w), (r.gx, r.gy))
+                    actions.append(info['action'])
+                    flags.append(info['intervened'])
+                state['intervened'] = flags
+                return np.asarray(actions, dtype=np.float32), state
             if noise or delay:
                 from predictive import perturb_tracks
                 x = perturb_tracks(x, base.envs, histories, noise, delay)
@@ -275,6 +292,8 @@ def evaluate_nn(actor_critic, cfg, env_name, episodes, phase='test', num_envs=16
                     side.reset_lane(i)
                 if sensed is not None:
                     sensed.reset_lane(i)
+                if runtimes is not None:
+                    runtimes[i].reset()
         return state
 
     if actor_critic is not None:
@@ -354,6 +373,8 @@ def main():
     ap.add_argument('--perception', action='store_true',
                     help='replace perfect tracks with simulated LiDAR detection and Kalman tracking')
     ap.add_argument('--perception-config', help='JSON overrides for LidarPersonModel (implies --perception)')
+    ap.add_argument('--robot-runtime', action='store_true',
+                    help='drive each lane with scripts/unicycle/runtime.py (needs --perception and --run)')
     ap.add_argument('--gst-side', action='store_true',
                     help='predictive planners use GST forecasts; the policy keeps its constant-velocity observation')
     ap.add_argument('--sigma-scale', type=float, default=0.,
@@ -384,6 +405,9 @@ def main():
     if a.perception and (a.track_noise or a.track_delay or a.baseline or a.pred == 'gst'
                          or a.predictive in ('oracle', 'intent')):
         ap.error('--perception replaces the noise/delay models and needs a constant-velocity observation')
+    if a.robot_runtime and (not a.perception or not a.run or a.ckpt is None or a.gst_side or a.audit
+                            or a.predictive not in (None, 'adaptive') or a.risk_residual or a.risk_attention):
+        ap.error('--robot-runtime needs --run and --perception, with --shield, --predictive adaptive or plain PPO')
     if a.gst_side and (a.pred == 'gst' or a.predictive in (None, 'oracle', 'intent')):
         ap.error('--gst-side feeds a forecast-based --predictive controller next to a constant-velocity observation')
     if a.sigma_scale and (a.sigma_scale < 0 or not (a.pred == 'gst' or a.gst_side)
@@ -467,13 +491,16 @@ def main():
             perception_model = LidarPersonModel.load(a.perception_config)
         res = evaluate_nn(actor_critic, cfg, env_name, a.episodes, a.phase, a.num_envs, device, a.traj, adapter,
                           a.stochastic, a.shield, predictive, a.seed_offset, a.track_noise, a.track_delay, a.audit,
-                          a.risk_attention, residual, a.gst_side, perception_model)
+                          a.risk_attention, residual, a.gst_side, perception_model,
+                          dict(run_dir=a.run, ckpt=a.ckpt, horizon=a.horizon, uncertainty=a.uncertainty,
+                               controller='adaptive' if a.predictive == 'adaptive' else 'shield' if a.shield else 'ppo')
+                          if a.robot_runtime else None)
         label = 'planner' if actor_critic is None else '%s:%s' % (a.run, a.ckpt)
     res['meta'] = dict(label=label, stage=stage, scenario=a.scenario, sim_variant=sim_variant, pred=pred,
                        phase=a.phase, overrides=base_over, stochastic=a.stochastic, shield=a.shield,
                        predictive=a.predictive, horizon=a.horizon, uncertainty=a.uncertainty,
                        seed_offset=a.seed_offset, track_noise=a.track_noise, track_delay=a.track_delay,
-                       risk_attention=a.risk_attention, risk_residual=a.risk_residual, sigma_scale=a.sigma_scale, gst_side=a.gst_side,
+                       risk_attention=a.risk_attention, risk_residual=a.risk_residual, sigma_scale=a.sigma_scale, gst_side=a.gst_side, robot_runtime=a.robot_runtime,
                        perception=perception_model.as_dict() if a.baseline is None and a.perception else None)
     print(json.dumps(dict(res['meta'], **res['summary']), indent=1))
     if a.out:
