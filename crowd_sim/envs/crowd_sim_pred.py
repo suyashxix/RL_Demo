@@ -4,6 +4,7 @@ from numpy.linalg import norm
 import copy
 
 from crowd_sim.envs.utils.action import ActionRot, ActionXY
+from crowd_sim.envs.utils.waffle_actuator import arc_step
 from crowd_sim.envs.crowd_sim_var_num import CrowdSimVarNum
 
 
@@ -43,7 +44,7 @@ class CrowdSimPred(CrowdSimVarNum):
 
         d = {}
         # robot node: num_visible_humans, px, py, r, gx, gy, v_pref, theta
-        d['robot_node'] = gym.spaces.Box(low=-np.inf, high=np.inf, shape=(1, 7,), dtype=np.float32)
+        d['robot_node'] = gym.spaces.Box(low=-np.inf, high=np.inf, shape=(1, self.robot_node_dim,), dtype=np.float32)
         # only consider all temporal edges (human_num+1) and spatial edges pointing to robot (human_num)
         d['temporal_edges'] = gym.spaces.Box(low=-np.inf, high=np.inf, shape=(1, 2,), dtype=np.float32)
 
@@ -66,7 +67,7 @@ class CrowdSimPred(CrowdSimVarNum):
         # nodes
         visible_humans, num_visibles, self.human_visibility = self.get_num_human_in_fov()
 
-        ob['robot_node'] = self.robot.get_full_state_list_noV()
+        ob['robot_node'] = self.robot_node_list()
 
         self.prev_human_pos = copy.deepcopy(self.last_human_states)
         self.update_last_human_states(self.human_visibility, reset=reset)
@@ -102,6 +103,8 @@ class CrowdSimPred(CrowdSimVarNum):
         step function
         Compute actions for all agents, detect collision, update environment and return (ob, reward, done, info)
         """
+        if self.waffle_unicycle:
+            return self.step_waffle_unicycle(action)
         if self.robot.policy.name == 'ORCA':
             # assemble observation for orca: px, py, vx, vy, r
             # include all observable humans from t to t+t_pred
@@ -219,6 +222,40 @@ class CrowdSimPred(CrowdSimVarNum):
 
         return ob, reward, done, info
 
+
+    def generate_step_ob(self):
+        return self.generate_ob(reset=False)
+
+    def future_penalty(self):
+        """Penalty for intersecting the predicted future positions (same rule as calc_reward below)."""
+        relative_pos = self.human_future_traj[1:, :, :2] - np.array([self.robot.px, self.robot.py])
+        collision_idx = np.linalg.norm(relative_pos, axis=-1) < self.robot.radius + self.config.humans.radius
+        coefficients = 2. ** np.arange(2, self.predict_steps + 2).reshape((self.predict_steps, 1))
+        penalty = float(np.min(collision_idx * (self.collision_penalty / coefficients)))
+        weight = self.config.unicycle.future_clearance_weight
+        if weight:
+            penalty += self.future_clearance_penalty(weight)
+        return penalty
+
+    def future_clearance_penalty(self, weight):
+        """Shaping from visible predicted positions and the robot's current executed twist."""
+        visible = np.asarray(self.human_visibility, dtype=bool)
+        if not np.any(visible):
+            return 0.0
+        r = self.robot
+        speed = r.vx * np.cos(r.theta) + r.vy * np.sin(r.theta)
+        prediction_dt = self.time_step * self.pred_interval
+        arc = np.array([arc_step(r.px, r.py, r.theta, speed, self.last_w, k * prediction_dt)[:2]
+                        for k in range(1, self.predict_steps + 1)])
+        predicted = self.human_future_traj[1:, visible, :2]
+        # Use the configured nominal radius, which is available without simulator person state.
+        radii = self.config.humans.radius
+        gap = np.linalg.norm(predicted - arc[:, None, :], axis=-1) - radii - r.radius
+        margin = self.discomfort_dist
+        if margin <= 0:
+            return 0.0
+        intrusion = np.clip(1.0 - np.min(gap) / margin, 0.0, 1.0)
+        return -weight * self.time_step * float(intrusion)
 
     def calc_reward(self, action, danger_zone='future'):
         """Calculate the reward, which includes the functionality reward and social reward"""

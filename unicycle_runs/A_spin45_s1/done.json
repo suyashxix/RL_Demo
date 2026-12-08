@@ -1,0 +1,11 @@
+{
+ "updates": 312,
+ "env_steps": 149760,
+ "wall_s": 766.5466628074646,
+ "cpu_s": 728.265625,
+ "best_val_success": 1.0,
+ "outcomes": {
+  "Timeout": 96,
+  "ReachGoal": 1160
+ }
+}

@@ -1,0 +1,34 @@
+{
+ "file": "C:/Users/Suyash/Downloads/tb3_people_walkby.jsonl",
+ "scans": 297,
+ "duration_s": 29.879964590072632,
+ "moving_tracks": 7,
+ "track_speed_m_s": [
+  0.956,
+  0.86,
+  0.537,
+  0.693,
+  0.515,
+  0.508,
+  0.438
+ ],
+ "track_max_range_m": [
+  1.59,
+  1.7,
+  1.92,
+  1.39,
+  1.53,
+  1.65,
+  2.01
+ ],
+ "track_duration_s": [
+  2.0,
+  2.5,
+  3.2,
+  1.6,
+  3.4,
+  3.8,
+  3.9
+ ],
+ "median_speed_m_s": 0.5366433323367201
+}

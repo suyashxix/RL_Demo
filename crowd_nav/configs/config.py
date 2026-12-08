@@ -162,9 +162,10 @@ class Config(object):
 
     def __init__(self,args=None):
         # Isolate mutable configuration sections from other instances.
-        for name,value in vars(type(self)).items():
-            if isinstance(value,BaseConfig):
-                setattr(self,name,copy.deepcopy(value))
+        for cls in reversed(type(self).__mro__):
+            for name, value in vars(cls).items():
+                if isinstance(value, BaseConfig):
+                    setattr(self, name, copy.deepcopy(value))
         self.args = get_args() if args is None else args
         self.env.num_processes=self.args.num_processes
         self.training.device="cuda:0" if self.args.cuda else "cpu"

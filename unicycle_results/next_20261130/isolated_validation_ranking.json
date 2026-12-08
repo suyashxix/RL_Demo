@@ -1,0 +1,30 @@
+﻿[
+    {
+        "arm":  "control",
+        "run":  "unicycle_runs/next_isolated_20261130_control_s21",
+        "score":  0.6484375,
+        "empty":  1,
+        "static":  0.71875
+    },
+    {
+        "arm":  "balanced",
+        "run":  "unicycle_runs/next_isolated_20261130_balanced_s21",
+        "score":  0.6484375,
+        "empty":  1,
+        "static":  0.71875
+    },
+    {
+        "arm":  "clearance",
+        "run":  "unicycle_runs/next_isolated_20261130_clearance_s21",
+        "score":  0.6484375,
+        "empty":  1,
+        "static":  0.59375
+    },
+    {
+        "arm":  "imitation",
+        "run":  "unicycle_runs/next_isolated_20261130_imitation_s21",
+        "score":  0.21875,
+        "empty":  0,
+        "static":  0.1875
+    }
+]

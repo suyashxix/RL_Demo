@@ -25,7 +25,11 @@ class VecPretextNormalize(VecEnvWrapper):
         self.config = config
         self.device=torch.device(self.config.training.device)
         self.num_envs = venv.num_envs
-        self.ring = getattr(config, 'waffle_pi', False)
+        uc = getattr(config, 'unicycle', None)
+        self.waffle_unicycle = (config.action_space.kinematics == 'unicycle' and uc is not None
+                                and getattr(uc, 'model', 'legacy') == 'waffle')
+        # ring history clears finished envs (the legacy deque keeps the previous episode's tracks)
+        self.ring = getattr(config, 'waffle_pi', False) or self.waffle_unicycle
 
         self.max_human_num = config.sim.human_num + config.sim.human_num_range
 
@@ -181,7 +185,8 @@ class VecPretextNormalize(VecEnvWrapper):
         reward_future, _ = torch.min(reward_future.reshape(self.num_envs, -1), dim=1)
         # print(reward_future)
         # seems that rews is on cpu
-        if getattr(self.config, 'waffle_pi', False):
+        if getattr(self.config, 'waffle_pi', False) or self.waffle_unicycle:
+            # the observation of a finished env already belongs to the next episode
             reward_future = reward_future.masked_fill(finished, 0.)
         reward_future = reward_future.reshape(self.num_envs, 1)
         rews = rews + (reward_future.to(rews.device) if torch.is_tensor(rews) else reward_future.cpu().numpy())

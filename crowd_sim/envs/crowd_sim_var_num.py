@@ -42,16 +42,16 @@ class CrowdSimVarNum(CrowdSim):
 
         d={}
         # robot node: px, py, r, gx, gy, v_pref, theta
-        d['robot_node'] = gym.spaces.Box(low=-np.inf, high=np.inf, shape=(1,7,), dtype = np.float32)
+        d['robot_node'] = gym.spaces.Box(low=-np.inf, high=np.inf, shape=(1, self.robot_node_dim,), dtype = np.float32)
         # only consider all temporal edges (human_num+1) and spatial edges pointing to robot (human_num)
         d['temporal_edges'] = gym.spaces.Box(low=-np.inf, high=np.inf, shape=(1, 2,), dtype=np.float32)
         d['spatial_edges'] = gym.spaces.Box(low=-np.inf, high=np.inf, shape=(self.max_human_num, 2), dtype=np.float32)
         # number of humans detected at each timestep
         d['detected_human_num'] = gym.spaces.Box(low=-np.inf, high=np.inf, shape=(1, ), dtype=np.float32)
         # whether each human is visible to robot (ordered by human ID, should not be sorted)
-        d['visible_masks'] = gym.spaces.Box(low=-np.inf, high=np.inf,
+        d['visible_masks'] = gym.spaces.Box(low=0, high=1,
                                             shape=(self.max_human_num,),
-                                            dtype=np.bool)
+                                            dtype=np.bool_)
         self.observation_space=gym.spaces.Dict(d)
 
         high = np.inf * np.ones([2, ])
@@ -62,6 +62,8 @@ class CrowdSimVarNum(CrowdSim):
     # for crowd nav: human_num == self.human_num
     # for leader follower: human_num = self.human_num - 1
     def generate_robot_humans(self, phase, human_num=None):
+        if self.waffle_unicycle:
+            return self.generate_waffle_episode()
         if getattr(self.config, 'waffle_pi', False):
             bound = self.arena_size - self.robot.radius
             for _ in range(2000):
@@ -127,8 +129,81 @@ class CrowdSimVarNum(CrowdSim):
 
 
 
+    def generate_waffle_episode(self):
+        """Start/goal and pedestrian sampling for the corrected Waffle Pi unicycle curriculum.
+
+        Robot starts on a circle of radius uc.start_radius with a uniformly random heading; the goal is
+        uniform in [-goal_box, goal_box]^2 at a distance in uc.goal_dist (so every episode is feasible
+        well within the time limit at v_max). Pedestrians cross a circle of radius sim.circle_radius;
+        with uc.parked_humans they are parked far outside the sensor range (stage A: no pedestrians,
+        observation format unchanged).
+        """
+        uc = self.config.unicycle
+        lo, hi = uc.goal_dist
+        for _ in range(10000):
+            ang = np.random.uniform(0, 2 * np.pi)
+            px, py = uc.start_radius * np.cos(ang), uc.start_radius * np.sin(ang)
+            gx, gy = np.random.uniform(-uc.goal_box, uc.goal_box, 2)
+            if lo <= np.hypot(gx - px, gy - py) <= hi:
+                break
+        else:
+            raise RuntimeError('Infeasible start/goal distance range')
+        self.robot.set(px, py, gx, gy, 0, 0, np.random.uniform(0, 2 * np.pi))
+        self.human_num = self.config.sim.human_num
+        parked = uc.parked_humans
+        if uc.empty_episode_prob:
+            parked = parked or np.random.default_rng([self.rand_seed, 2]).random() < uc.empty_episode_prob
+        n_static = int(round(uc.static_human_frac * self.human_num))
+        if n_static and uc.moving_only_prob:
+            # Keep composition sampling independent of the seeded geometry and pedestrian draws.
+            composition = np.random.default_rng([self.rand_seed, 1])
+            if composition.random() < uc.moving_only_prob:
+                n_static = 0
+        if uc.oblivious_episode_prob:
+            oblivious = (not parked and not n_static and
+                         np.random.default_rng([self.rand_seed, 3]).random() < uc.oblivious_episode_prob)
+            self.robot.visible = self.config.robot.visible and not oblivious
+        for i in range(self.human_num):
+            if parked:
+                human = Human(self.config, 'humans')
+                human.set(1000. + 10 * i, 1000., 1000. + 10 * i, 2000., 0, 0, 0)
+                human.v_pref = 0.
+            elif i < n_static:
+                human = self.generate_static_human()
+            else:
+                human = self.generate_circle_crossing_human()
+            self.humans.append(human)
+        self.last_human_states = np.zeros((self.human_num, 5))
+        for i, human in enumerate(self.humans):
+            human.id = i
+
+    def generate_static_human(self):
+        """A standing pedestrian / static obstacle near the robot's straight-line path."""
+        uc = self.config.unicycle
+        human = Human(self.config, 'humans')
+        if self.randomize_attributes:
+            human.sample_random_attributes()
+        start = np.array([self.robot.px, self.robot.py])
+        goal = np.array([self.robot.gx, self.robot.gy])
+        seg = goal - start
+        normal = np.array([-seg[1], seg[0]]) / max(np.linalg.norm(seg), 1e-9)
+        for _ in range(1000):
+            p = start + np.random.uniform(0.25, 0.75) * seg + np.random.uniform(-1.0, 1.0) * normal
+            ok = (np.linalg.norm(p - start) > uc.human_spawn_clearance + human.radius + self.robot.radius and
+                  np.linalg.norm(p - goal) > uc.human_spawn_clearance + human.radius + self.robot.radius)
+            for other in self.humans:
+                ok = ok and np.hypot(p[0] - other.px, p[1] - other.py) > human.radius + other.radius + self.discomfort_dist
+            if ok:
+                break
+        # goal far away so it is never "reached" (which would respawn it); v_pref=0 -> ORCA keeps it still
+        human.set(p[0], p[1], p[0] + 1000., p[1], 0, 0, 0)
+        human.v_pref = 0.
+        return human
+
     # generate a human that starts on a circle, and its goal is on the opposite side of the circle
     def generate_circle_crossing_human(self):
+        if self.waffle_unicycle:
+            return self.generate_waffle_crossing_human()
         human = Human(self.config, 'humans')
         if self.randomize_attributes:
             human.sample_random_attributes()
@@ -164,6 +239,37 @@ class CrowdSimVarNum(CrowdSim):
 
         return human
 
+    def generate_waffle_crossing_human(self):
+        """Circle-crossing pedestrian with symmetric spawn noise and a finite clearance from the robot
+        start/goal (the legacy unicycle branch used a +[0, 2] m one-sided noise and circle_radius/2)."""
+        uc = self.config.unicycle
+        human = Human(self.config, 'humans')
+        if self.randomize_attributes:
+            human.sample_random_attributes()
+        for attempt in range(10000):
+            angle = np.random.random() * np.pi * 2
+            px = self.circle_radius * np.cos(angle) + (np.random.random() - 0.5) * uc.spawn_noise
+            py = self.circle_radius * np.sin(angle) + (np.random.random() - 0.5) * uc.spawn_noise
+            collide = False
+            for i, agent in enumerate([self.robot] + self.humans):
+                if i == 0:
+                    min_dist = uc.human_spawn_clearance + human.radius + agent.radius
+                else:
+                    min_dist = human.radius + agent.radius + self.discomfort_dist
+                if norm((px - agent.px, py - agent.py)) < min_dist or \
+                        (i == 0 and norm((px - agent.gx, py - agent.gy)) < min_dist):
+                    collide = True
+                    break
+            if not collide:
+                break
+        else:
+            raise RuntimeError('Pedestrian spawn infeasible; reduce density or clearance')
+        human.set(px, py, -px, -py, 0, 0, 0)
+        if self.robot.visible and uc.unaware_frac > 0:
+            # only consume random numbers when the option is active (keeps other configs' episodes unchanged)
+            human.robot_aware = bool(np.random.random() >= uc.unaware_frac)
+        return human
+
     # calculate the ground truth future trajectory of humans
     # if robot is visible: assume linear motion for robot
     # ret val: [self.predict_steps + 1, self.human_num, 4]
@@ -190,7 +296,8 @@ class CrowdSimVarNum(CrowdSim):
         # if we are using constant velocity model, we need to use displacement to approximate velocity (pos_t - pos_t-1)
         # we shouldn't use true velocity for fair comparison with GST inferred pred
         if method == 'const_vel':
-            self.human_future_traj[0, :, 2:4] = self.prev_human_pos[:, 2:4]
+            # (robot row, present when robot.visible, keeps its own velocity; legacy code crashed here)
+            self.human_future_traj[0, :self.human_num, 2:4] = self.prev_human_pos[:self.human_num, 2:4]
 
         # add robot to the end of the array
         if self.robot.visible:
@@ -217,10 +324,11 @@ class CrowdSimVarNum(CrowdSim):
                         self.human_future_traj[i - 1, j, :2], action)
 
                 if self.robot.visible:
-                    action = ActionXY(*self.human_future_traj[i - 1, -1, 2:])
-                    # update px, py, vx, vy
-                    self.human_future_traj[i, -1] = self.robot.one_step_lookahead(self.human_future_traj[i - 1, -1, :2],
-                                                                                  action)
+                    # constant-velocity extrapolation of the robot (one_step_lookahead asserts ActionXY, which
+                    # crashed for a visible unicycle robot)
+                    prev = self.human_future_traj[i - 1, -1]
+                    self.human_future_traj[i, -1] = np.array([prev[0] + prev[2] * self.time_step,
+                                                              prev[1] + prev[3] * self.time_step, prev[2], prev[3]])
             # only take predictions every self.pred_interval steps
             self.human_future_traj = self.human_future_traj[::self.pred_interval]
         # for const vel model
@@ -256,7 +364,7 @@ class CrowdSimVarNum(CrowdSim):
         # nodes
         visible_humans, num_visibles, self.human_visibility = self.get_num_human_in_fov()
 
-        ob['robot_node'] = self.robot.get_full_state_list_noV()
+        ob['robot_node'] = self.robot_node_list()
 
         prev_human_pos = copy.deepcopy(self.last_human_states)
         self.update_last_human_states(self.human_visibility, reset=reset)
@@ -274,7 +382,7 @@ class CrowdSimVarNum(CrowdSim):
                     [self.last_human_states[i, 0] - self.robot.px, self.last_human_states[i, 1] - self.robot.py])
                 all_spatial_edges[self.humans[i].id, :2] = relative_pos
 
-        ob['visible_masks'] = np.zeros(self.max_human_num, dtype=np.bool)
+        ob['visible_masks'] = np.zeros(self.max_human_num, dtype=np.bool_)
         # sort all humans by distance (invisible humans will be in the end automatically)
         if sort:
             ob['spatial_edges'] = np.array(sorted(all_spatial_edges, key=lambda x: np.linalg.norm(x)))
@@ -339,6 +447,13 @@ class CrowdSimVarNum(CrowdSim):
         if getattr(self.config, 'waffle_pi', False):
             self.waffle_wheels = (0., 0.)
             self.desiredVelocity = [0., 0.]
+        if self.waffle_unicycle and self.config.unicycle.reset_command:
+            # command integrator and wheel/latency state must not leak across episodes
+            self.actuator.reset()
+            self.unicycle_cmd.reset()
+            self.last_w = 0.0
+            self.desiredVelocity = [0., 0.]
+            self.last_left = self.last_right = 0.
         self.step_counter = 0
         self.id_counter = 0
 
@@ -385,11 +500,79 @@ class CrowdSimVarNum(CrowdSim):
         return ob
 
 
+    def step_waffle_unicycle(self, action):
+        """Corrected native-unicycle step (config.unicycle.model == 'waffle').
+
+        Differences from the legacy unicycle step, each covered by tests/test_unicycle_*.py:
+          * normalised action in [-1, 1]^2 mapped to physical (v, w) commands (UnicycleCommand);
+          * TurtleBot3 Waffle Pi wheel limits, latency and lag with exact substep integration
+            (WaffleActuator) instead of the TurtleBot2 smooth_action (deadband, test-only filter);
+          * reward, collision and goal checks evaluated on the state *after* the motion, so the
+            terminal reward belongs to the transition that caused it (legacy: one step late);
+          * the predicted-collision (social) penalty uses the predictions of the new observation and is
+            not applied to terminal transitions.
+        """
+        if self.human_num_range != 0:
+            raise ValueError('The Waffle unicycle path assumes a fixed number of humans per episode')
+        uc = self.config.unicycle
+        v_cmd, w_cmd = self.unicycle_cmd(np.asarray(action, dtype=float).reshape(-1))
+        human_actions = self.get_human_actions()
+
+        if uc.drive == 'waffle':
+            x, y, th, v_end, w_end, v_mean, dtheta = self.actuator.step(
+                self.robot.px, self.robot.py, self.robot.theta, v_cmd, w_cmd)
+            executed = ActionRot(v_mean, dtheta)
+        else:
+            # ablation: legacy TurtleBot2 wheel model (deadband, 17.5 rad/s clip, test-only filter)
+            executed = self.smooth_action(ActionRot(v_cmd, w_cmd * self.time_step))
+            x, y = self.robot.compute_position(executed, self.time_step)
+            th, v_end, w_end = self.robot.theta + executed.r, executed.v, executed.r / self.time_step
+
+        if not uc.reward_after_move:
+            # ablation: legacy ordering, reward/termination evaluated on the pre-move state
+            if self.phase != 'train':
+                self.calc_human_future_traj(method='truth')
+            reward, done, episode_info = CrowdSimVarNum.calc_reward(self, executed, danger_zone='future')
+        self.robot.set_pose_velocity(x, y, th, v_end)
+        self.last_w = w_end
+        for i, human_action in enumerate(human_actions):
+            self.humans[i].step(human_action)
+            self.cur_human_states[i] = np.array([self.humans[i].px, self.humans[i].py, self.humans[i].radius])
+        self.global_time += self.time_step
+        self.step_counter = self.step_counter + 1
+
+        if uc.reward_after_move:
+            if self.phase != 'train':
+                # ground-truth future positions are only used for the intrusion statistics (val and test)
+                self.calc_human_future_traj(method='truth')
+            reward, done, episode_info = CrowdSimVarNum.calc_reward(self, executed, danger_zone='future')
+        self.last_executed = executed
+
+        ob = self.generate_step_ob()
+        if not done:
+            reward = reward + self.future_penalty()
+
+        if self.random_goal_changing and self.global_time % 5 == 0:
+            self.update_human_goals_randomly()
+        if self.end_goal_changing:
+            for human in self.humans:
+                if human.v_pref != 0 and norm((human.gx - human.px, human.gy - human.py)) < human.radius:
+                    self.update_human_goal(human)
+        return ob, reward, done, {'info': episode_info}
+
+    def generate_step_ob(self):
+        return self.generate_ob(reset=False, sort=self.config.args.sort_humans)
+
+    def future_penalty(self):
+        return 0.
+
     def step(self, action, update=True):
         """
         Step the environment forward for one timestep
         Compute actions for all agents, detect collision, update environment and return (ob, reward, done, info)
         """
+        if self.waffle_unicycle:
+            return self.step_waffle_unicycle(action)
         if self.robot.policy.name in ['ORCA', 'social_force']:
             # assemble observation for orca: px, py, vx, vy, r
             human_states = copy.deepcopy(self.last_human_states)
@@ -507,7 +690,9 @@ class CrowdSimVarNum(CrowdSim):
 
 
         # check if reaching the goal
-        if getattr(self.config, 'waffle_pi', False):
+        if self.waffle_unicycle:
+            goal_radius = self.config.unicycle.goal_radius
+        elif getattr(self.config, 'waffle_pi', False):
             goal_radius = self.robot.radius
         elif self.robot.kinematics == 'unicycle':
             goal_radius = 0.6
@@ -559,6 +744,8 @@ class CrowdSimVarNum(CrowdSim):
             # potential reward
             if self.robot.kinematics == 'holonomic':
                 pot_factor = 2
+            elif self.waffle_unicycle:
+                pot_factor = self.config.unicycle.progress_factor
             else:
                 pot_factor = 3
             potential_cur = np.linalg.norm(
@@ -571,12 +758,14 @@ class CrowdSimVarNum(CrowdSim):
 
         # if the robot is near collision/arrival, it should be able to turn a large angle
         if self.robot.kinematics == 'unicycle':
-            # add a rotational penalty
-            r_spin = -4.5 * action.r ** 2
+            # rotational penalty on the heading change of this step and backward-motion penalty
+            spin_c = self.config.unicycle.spin_penalty if self.waffle_unicycle else 4.5
+            back_c = self.config.unicycle.back_penalty if self.waffle_unicycle else 2
+            r_spin = -spin_c * action.r ** 2
 
             # add a penalty for going backwards
             if action.v < 0:
-                r_back = -2 * abs(action.v)
+                r_back = -back_c * abs(action.v)
             else:
                 r_back = 0.
 

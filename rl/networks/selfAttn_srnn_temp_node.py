@@ -130,7 +130,7 @@ class EdgeAttention_M(nn.Module):
         slots = torch.arange(max_human_num, device=lengths.device)
         return (slots < lengths).unsqueeze(1)
 
-    def att_func(self, temporal_embed, spatial_embed, h_spatials, attn_mask=None):
+    def att_func(self, temporal_embed, spatial_embed, h_spatials, attn_mask=None, risk_bias=None):
         seq_len, nenv, num_edges, h_size = h_spatials.size()  # [1, 12, 30, 256] in testing,  [12, 30, 256] in training
         attn = temporal_embed * spatial_embed
         attn = torch.sum(attn, dim=3)
@@ -138,6 +138,8 @@ class EdgeAttention_M(nn.Module):
         # Variable length
         temperature = num_edges / np.sqrt(self.attention_size)
         attn = torch.mul(attn, temperature)
+        if risk_bias is not None:
+            attn = attn + risk_bias
 
         # if we don't want to mask invalid humans, attn_mask is None and no mask will be applied
         # else apply attn masks
@@ -169,7 +171,7 @@ class EdgeAttention_M(nn.Module):
 
     # h_temporal: [seq_len, nenv, 1, 256]
     # h_spatials: [seq_len, nenv, 5, 256]
-    def forward(self, h_temporal, h_spatials, each_seq_len):
+    def forward(self, h_temporal, h_spatials, each_seq_len, risk_bias=None):
         '''
         Forward pass for the model
         params:
@@ -201,7 +203,8 @@ class EdgeAttention_M(nn.Module):
                 attn_mask = attn_mask.squeeze(-2).view(seq_len, nenv, max_human_num)
             else:
                 attn_mask = each_seq_len
-            weighted_value,attn=self.att_func(temporal_embed, spatial_embed, h_spatials, attn_mask=attn_mask)
+            weighted_value,attn=self.att_func(temporal_embed, spatial_embed, h_spatials,
+                                               attn_mask=attn_mask, risk_bias=risk_bias)
             weighted_value_list.append(weighted_value)
             attn_list.append(attn)
 
@@ -321,7 +324,15 @@ class selfAttn_merge_SRNN(nn.Module):
 
 
         self.critic_linear = init_(nn.Linear(hidden_size, 1))
-        robot_size = 9
+        # robot_node: [px, py, r, gx, gy, v_pref, theta] (+ unicycle extras [v_cmd, w_cmd, w_actual])
+        self.robot_node_dim = obs_space_dict['robot_node'].shape[-1]
+        # robot_frame_obs: express goal, robot velocity and all human positions (current + predicted)
+        # in the robot's heading frame instead of raw world coordinates and a wrapping theta
+        self.robot_frame = bool(getattr(args, 'robot_frame_obs', False))
+        if self.robot_frame:
+            robot_size = 9 + (self.robot_node_dim - 7)
+        else:
+            robot_size = 2 + self.robot_node_dim
         self.robot_linear = nn.Sequential(init_(nn.Linear(robot_size, 256)), nn.ReLU()) # todo: check dim
         self.human_node_final_linear=init_(nn.Linear(self.output_size,2))
 
@@ -374,7 +385,15 @@ class selfAttn_merge_SRNN(nn.Module):
 
         all_hidden_states_edge_RNNs = torch.zeros_like(rnn_hxs['human_human_edge_rnn']).unsqueeze(0)
 
-        robot_states = torch.cat((temporal_edges, robot_node), dim=-1)
+        risk_bias = None
+        risk_weight = getattr(self, 'risk_attention_weight', 0.)
+        if risk_weight:
+            risk_bias = risk_weight * closing_risk_bias(
+                spatial_edges, temporal_edges, self.risk_prediction_dt, robot_node[..., 2])
+        if self.robot_frame:
+            robot_states, spatial_edges = robot_frame_features(robot_node, temporal_edges, spatial_edges)
+        else:
+            robot_states = torch.cat((temporal_edges, robot_node), dim=-1)
         robot_states = self.robot_linear(robot_states)
 
 
@@ -388,7 +407,7 @@ class selfAttn_merge_SRNN(nn.Module):
             output_spatial = self.spatial_linear(spatial_attn_out)
 
             # robot-human attention
-            hidden_attn_weighted, _ = self.attn(robot_states, output_spatial, detected_human_num)
+            hidden_attn_weighted, _ = self.attn(robot_states, output_spatial, detected_human_num, risk_bias)
         else:
             # human-human attention
             if self.args.use_self_attn:
@@ -398,7 +417,7 @@ class selfAttn_merge_SRNN(nn.Module):
             output_spatial = self.spatial_linear(spatial_attn_out)
 
             # robot-human attention
-            hidden_attn_weighted, _ = self.attn(robot_states, output_spatial, human_masks)
+            hidden_attn_weighted, _ = self.attn(robot_states, output_spatial, human_masks, risk_bias)
 
 
         # Do a forward pass through GRU
@@ -427,6 +446,55 @@ class selfAttn_merge_SRNN(nn.Module):
             return self.critic_linear(hidden_critic).squeeze(0), hidden_actor.squeeze(0), rnn_hxs
         else:
             return self.critic_linear(hidden_critic).view(-1, 1), hidden_actor.view(-1, self.output_size), rnn_hxs
+
+
+SENTINEL = 15.
+
+
+def closing_risk_bias(spatial_edges, temporal_edges, dt, robot_radius):
+    """Bounded prior from closing velocity and closest approach in the observation."""
+    relative = spatial_edges[..., :2]
+    horizon = 2.5
+    forecast_time = dt * (spatial_edges.shape[-1] // 2 - 1)
+    pedestrian_velocity = (spatial_edges[..., -2:] - relative) / forecast_time
+    relative_velocity = pedestrian_velocity - temporal_edges
+    dot = (relative * relative_velocity).sum(dim=-1)
+    closing = -dot / torch.linalg.vector_norm(relative, dim=-1).clamp_min(1e-6)
+    tca = (-dot / relative_velocity.square().sum(dim=-1).clamp_min(1e-6)).clamp(0., horizon)
+    separation = torch.linalg.vector_norm(relative + tca.unsqueeze(-1) * relative_velocity, dim=-1)
+    gap = separation - robot_radius - 0.35
+    urgency = (1. - tca / horizon).clamp(0., 1.)
+    score = urgency * (1. - gap / 0.35).clamp(0., 1.)
+    visible_and_closing = (~(relative == 15.).all(dim=-1)) & (closing > 0.)
+    return torch.where(visible_and_closing, score, 0.)
+
+
+def robot_frame_features(robot_node, temporal_edges, spatial_edges):
+    """Egocentric inputs for a unicycle robot.
+
+    robot_node [..., 7+k] = [px, py, r, gx, gy, v_pref, theta, extras...], temporal_edges [..., 2] = world
+    velocity, spatial_edges [..., H, 2P] = world-frame human positions relative to the robot (P points).
+    Returns robot features [gx_r, gy_r, |g|, cos(e), sin(e), v_fwd, v_lat, r, v_pref, extras...] and the
+    spatial edges rotated into the heading frame; padded slots (sentinel 15) are left unchanged.
+    """
+    px, py, rad, gx, gy, vp, th = [robot_node[..., i:i + 1] for i in range(7)]
+    c, s = torch.cos(th), torch.sin(th)
+    dx, dy = gx - px, gy - py
+    gxr, gyr = c * dx + s * dy, -s * dx + c * dy
+    dist = torch.sqrt(dx * dx + dy * dy + 1e-12)
+    vx, vy = temporal_edges[..., 0:1], temporal_edges[..., 1:2]
+    feats = [gxr, gyr, dist, gxr / (dist + 1e-6), gyr / (dist + 1e-6), c * vx + s * vy, -s * vx + c * vy, rad, vp]
+    robot_states = torch.cat(feats + [robot_node[..., 7:]], dim=-1)
+
+    shape = spatial_edges.shape
+    pts = spatial_edges.reshape(*shape[:-1], shape[-1] // 2, 2)
+    cc, ss = c.unsqueeze(-1), s.unsqueeze(-1)  # [seq, nenv, 1, 1, 1] broadcast over humans and points
+    xr = cc * pts[..., 0:1] + ss * pts[..., 1:2]
+    yr = -ss * pts[..., 0:1] + cc * pts[..., 1:2]
+    rot = torch.cat((xr, yr), dim=-1)
+    pad = (pts == SENTINEL).all(dim=-1, keepdim=True)
+    rot = torch.where(pad, pts, rot)
+    return robot_states, rot.reshape(shape)
 
 
 def reshapeT(T, seq_length, nenv):

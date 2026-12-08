@@ -33,7 +33,7 @@ class CrowdSimPredRealGST(CrowdSimPred):
 
         d = {}
         # robot node: num_visible_humans, px, py, r, gx, gy, v_pref, theta
-        d['robot_node'] = gym.spaces.Box(low=-np.inf, high=np.inf, shape=(1, 7,), dtype=np.float32)
+        d['robot_node'] = gym.spaces.Box(low=-np.inf, high=np.inf, shape=(1, self.robot_node_dim,), dtype=np.float32)
         # only consider all temporal edges (human_num+1) and spatial edges pointing to robot (human_num)
         d['temporal_edges'] = gym.spaces.Box(low=-np.inf, high=np.inf, shape=(1, 2,), dtype=np.float32)
         '''
@@ -49,9 +49,9 @@ class CrowdSimPredRealGST(CrowdSimPred):
 
         # masks for gst pred model
         # whether each human is visible to robot (ordered by human ID, should not be sorted)
-        d['visible_masks'] = gym.spaces.Box(low=-np.inf, high=np.inf,
+        d['visible_masks'] = gym.spaces.Box(low=0, high=1,
                                             shape=(self.config.sim.human_num + self.config.sim.human_num_range,),
-                                            dtype=np.bool)
+                                            dtype=np.bool_)
 
         # number of humans detected at each timestep
         d['detected_human_num'] = gym.spaces.Box(low=-np.inf, high=np.inf, shape=(1,), dtype=np.float32)
@@ -93,6 +93,10 @@ class CrowdSimPredRealGST(CrowdSimPred):
 
         return ob
 
+
+    def future_penalty(self):
+        # the GST prediction penalty is added by VecPretextNormalize once predictions exist
+        return 0.
 
     def calc_reward(self, action, danger_zone='future'):
         # inherit from crowd_sim_lstm, not crowd_sim_pred to prevent social reward calculation

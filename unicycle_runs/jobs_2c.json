@@ -1,0 +1,179 @@
+[
+ {
+  "out": "unicycle_runs/A_w024_s3",
+  "args": [
+   "--variant",
+   "corrected",
+   "--seed",
+   "3",
+   "--stage",
+   "A",
+   "--steps",
+   "150000",
+   "--eval-interval",
+   "20",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "5",
+   "--set",
+   "unicycle.w_max=0.24"
+  ]
+ },
+ {
+  "out": "unicycle_runs/C_lr15_s1",
+  "after": [
+   "unicycle_runs/B_s1"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "C",
+   "--seed",
+   "1",
+   "--steps",
+   "500000",
+   "--lr",
+   "1.5e-4",
+   "--init",
+   "{best:unicycle_runs/B_s1}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/C_lr15_s2",
+  "after": [
+   "unicycle_runs/B_s2"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "C",
+   "--seed",
+   "2",
+   "--steps",
+   "500000",
+   "--lr",
+   "1.5e-4",
+   "--init",
+   "{best:unicycle_runs/B_s2}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/C_lr15_s3",
+  "after": [
+   "unicycle_runs/B_s3"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "C",
+   "--seed",
+   "3",
+   "--steps",
+   "500000",
+   "--lr",
+   "1.5e-4",
+   "--init",
+   "{best:unicycle_runs/B_s3}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/Dvis_s1",
+  "after": [
+   "unicycle_runs/C_s1"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "D",
+   "--seed",
+   "1",
+   "--steps",
+   "1000000",
+   "--set",
+   "robot.visible=true",
+   "--init",
+   "{best:unicycle_runs/C_s1}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/Dvis_s2",
+  "after": [
+   "unicycle_runs/C_s2"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "D",
+   "--seed",
+   "2",
+   "--steps",
+   "1000000",
+   "--set",
+   "robot.visible=true",
+   "--init",
+   "{best:unicycle_runs/C_s2}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/Dvis_s3",
+  "after": [
+   "unicycle_runs/C_s3"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "D",
+   "--seed",
+   "3",
+   "--steps",
+   "1000000",
+   "--set",
+   "robot.visible=true",
+   "--init",
+   "{best:unicycle_runs/C_s3}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ }
+]

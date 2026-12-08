@@ -180,9 +180,43 @@ class CrowdSim(gym.Env):
         self.pred_interval = int(config.data.pred_timestep // config.env.time_step)
         self.buffer_len = self.predict_steps * self.pred_interval
 
+        # corrected native-unicycle (TurtleBot3 Waffle Pi) path; the legacy TurtleBot2 path is kept unchanged
+        self.setup_waffle_unicycle(config)
+
         # set robot for this envs
         rob_RL = Robot(config, 'robot')
         self.set_robot(rob_RL)
+
+    def setup_waffle_unicycle(self, config):
+        """Enable the corrected unicycle model when config.unicycle.model == 'waffle'."""
+        uc = getattr(config, 'unicycle', None)
+        self.waffle_unicycle = (config.action_space.kinematics == 'unicycle' and uc is not None
+                                and getattr(uc, 'model', 'legacy') == 'waffle')
+        self.robot_node_dim = 7
+        if not self.waffle_unicycle:
+            return
+        if getattr(config, 'waffle_pi', False):
+            raise ValueError('config.unicycle and the Waffle Cartesian adapter (--waffle-pi) are exclusive')
+        from crowd_sim.envs.utils.waffle_actuator import WaffleDriveParams, WaffleActuator, UnicycleCommand
+        self.drive_params = WaffleDriveParams(track=uc.track, wheel_max=uc.wheel_max, v_max=uc.v_max,
+                                              v_min=uc.v_min, w_max=uc.w_max, delay_s=uc.delay_s,
+                                              tau_s=uc.tau_s, accel_max=uc.accel_max, substeps=uc.substeps)
+        self.actuator = WaffleActuator(self.drive_params, self.time_step)
+        self.unicycle_cmd = UnicycleCommand(mode=uc.action_mode, v_min=uc.v_min, v_max=uc.v_max,
+                                            w_max=uc.w_max, dv_max=uc.dv_max, dt=self.time_step)
+        if uc.drive not in ('waffle', 'tb2_legacy'):
+            raise ValueError('unicycle.drive must be waffle or tb2_legacy')
+        if config.robot.v_pref != uc.v_max:
+            raise ValueError('robot.v_pref must equal unicycle.v_max for the Waffle model')
+        # robot_node = [px, py, r, gx, gy, v_pref, theta] (+ [v_cmd, w_cmd, w_actual])
+        self.robot_node_dim = 10 if uc.obs_extras else 7
+        self.last_w = 0.0
+
+    def robot_node_list(self):
+        node = self.robot.get_full_state_list_noV()
+        if self.waffle_unicycle and self.robot_node_dim == 10:
+            node = node + [self.unicycle_cmd.v_cmd, self.unicycle_cmd.w_cmd, self.last_w]
+        return node
 
 
     def set_robot(self, robot):
@@ -693,7 +727,8 @@ class CrowdSim(gym.Env):
                         ob.append(self.dummy_human.get_observable_state())
 
             if self.robot.visible:
-                if self.detect_visible(self.humans[i], self.robot):
+                # robot_aware=False (corrected unicycle curriculum): a distracted pedestrian ignores the robot
+                if getattr(human, 'robot_aware', True) and self.detect_visible(self.humans[i], self.robot):
                     ob += [self.robot.get_observable_state()]
                 else:
                     ob += [self.dummy_robot.get_observable_state()]

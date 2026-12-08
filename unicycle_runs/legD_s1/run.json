@@ -1,0 +1,106 @@
+{
+ "cli": {
+  "variant": "legacy",
+  "stage": "D",
+  "set": [],
+  "pred": "const_vel",
+  "seed": 1,
+  "steps": 1000000.0,
+  "out": "unicycle_runs/legD_s1",
+  "num_processes": 16,
+  "num_steps": 30,
+  "num_mini_batch": 2,
+  "ppo_epoch": 5,
+  "lr": 4e-05,
+  "entropy_coef": 0.0,
+  "clip_param": 0.2,
+  "robot_frame": "auto",
+  "time_limit_bootstrap": "auto",
+  "init": null,
+  "log_interval": 10,
+  "eval_interval": 50,
+  "eval_episodes": 48,
+  "save_interval": 100,
+  "stop_success": 0.0,
+  "cpu": false,
+  "threads": 1
+ },
+ "env_name": "CrowdSimPred-v0",
+ "robot_frame_obs": false,
+ "proper_time_limits": false,
+ "algo": {
+  "num_processes": 16,
+  "num_steps": 30,
+  "num_mini_batch": 2,
+  "ppo_epoch": 5,
+  "clip_param": 0.2,
+  "value_loss_coef": 0.5,
+  "entropy_coef": 0.0,
+  "lr": 4e-05,
+  "eps": 1e-05,
+  "max_grad_norm": 0.5,
+  "gamma": 0.99,
+  "gae_lambda": 0.95
+ },
+ "config": {
+  "env": {
+   "time_limit": 50,
+   "time_step": 0.25,
+   "val_size": 100,
+   "test_size": 500,
+   "randomize_attributes": true,
+   "num_processes": 16,
+   "record": false,
+   "load_act": false,
+   "use_wrapper": false
+  },
+  "reward": {
+   "success_reward": 10,
+   "collision_penalty": -20,
+   "discomfort_dist": 0.25,
+   "discomfort_penalty_factor": 10,
+   "gamma": 0.99
+  },
+  "sim": {
+   "circle_radius": 8.485281374238571,
+   "arena_size": 6,
+   "human_num": 5,
+   "human_num_range": 0,
+   "predict_steps": 5,
+   "predict_method": "const_vel",
+   "render": false
+  },
+  "humans": {
+   "visible": true,
+   "policy": "orca",
+   "radius": 0.3,
+   "v_pref": 1,
+   "sensor": "coordinates",
+   "FOV": 2.0,
+   "random_goal_changing": true,
+   "goal_change_chance": 0.5,
+   "end_goal_changing": true,
+   "end_goal_change_chance": 1.0,
+   "random_radii": false,
+   "random_v_pref": false,
+   "random_unobservability": false,
+   "unobservable_chance": 0.3,
+   "random_policy_changing": false
+  },
+  "robot": {
+   "visible": false,
+   "policy": "selfAttn_merge_srnn",
+   "radius": 0.3,
+   "v_pref": 0.22,
+   "sensor": "coordinates",
+   "FOV": 2,
+   "sensor_range": 5
+  },
+  "action_space": {
+   "kinematics": "unicycle"
+  }
+ },
+ "overrides": {},
+ "torch": "2.5.1+cu121",
+ "device": "cuda:0"
+}

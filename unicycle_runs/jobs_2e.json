@@ -1,0 +1,74 @@
+[
+ {
+  "out": "unicycle_runs/D_s1",
+  "after": [
+   "unicycle_runs/C_s1"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "D",
+   "--seed",
+   "1",
+   "--steps",
+   "1000000",
+   "--init",
+   "{best:unicycle_runs/C_s1}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/D_s2",
+  "after": [
+   "unicycle_runs/C_s2"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "D",
+   "--seed",
+   "2",
+   "--steps",
+   "1000000",
+   "--init",
+   "{best:unicycle_runs/C_s2}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/D_s3",
+  "after": [
+   "unicycle_runs/C_s3"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "D",
+   "--seed",
+   "3",
+   "--steps",
+   "1000000",
+   "--init",
+   "{best:unicycle_runs/C_s3}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ }
+]

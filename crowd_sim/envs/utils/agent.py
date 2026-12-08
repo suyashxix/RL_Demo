@@ -17,6 +17,9 @@ class Agent(object):
         self.visible = subconfig.visible
         self.v_pref = subconfig.v_pref
         self.radius = subconfig.radius
+        # ranges used by sample_random_attributes (defaults are the original hard-coded values)
+        self.v_pref_range = tuple(getattr(subconfig, 'v_pref_range', (0.5, 1.5)))
+        self.radius_range = tuple(getattr(subconfig, 'radius_range', (0.3, 0.5)))
         # randomize neighbor_dist of ORCA
         if config.env.randomize_attributes:
             config.orca.neighbor_dist = np.random.uniform(5, 10)
@@ -46,8 +49,8 @@ class Agent(object):
         Sample agent radius and v_pref attribute from certain distribution
         :return:
         """
-        self.v_pref = np.random.uniform(0.5, 1.5)
-        self.radius = np.random.uniform(0.3, 0.5)
+        self.v_pref = np.random.uniform(*self.v_pref_range)
+        self.radius = np.random.uniform(*self.radius_range)
 
     def set(self, px, py, gx, gy, vx, vy, theta, radius=None, v_pref=None):
         self.px = px
@@ -175,6 +178,13 @@ class Agent(object):
             self.theta = (self.theta + action.r) % (2 * np.pi)
             self.vx = action.v * np.cos(self.theta)
             self.vy = action.v * np.sin(self.theta)
+
+    def set_pose_velocity(self, px, py, theta, v):
+        """Set the state produced by an external (exact, substepped) unicycle integrator."""
+        self.px, self.py = px, py
+        self.theta = theta % (2 * np.pi)
+        self.vx = v * np.cos(self.theta)
+        self.vy = v * np.sin(self.theta)
 
     def one_step_lookahead(self, pos, action):
         px, py = pos

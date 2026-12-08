@@ -35,6 +35,8 @@ class PPO():
         self.amp_bf16 = amp_bf16
         self.adaptive_kl,self.lr_min,self.lr_max=adaptive_kl,lr_min,lr_max
         self.last_kl=0.
+        self.last_clipfrac=0.
+        self.last_grad_norm=float('nan')
         self.stop_kl=stop_kl
         self.last_epochs=0
         kwargs = {'fused':True} if fused_adam else {}
@@ -69,7 +71,9 @@ class PPO():
         total=value_loss*self.value_loss_coef+action_loss-entropy*self.entropy_coef
         logratio=(logp-old_logp).detach()
         kl=(logratio.exp()-1.-logratio).mean()
-        stats=torch.stack((value_loss.detach(),action_loss.detach(),entropy.detach(),kl))
+        # diagnostics only (do not affect the loss): fraction of clipped ratios
+        clipfrac=((ratio.detach()-1.).abs()>self.clip_param).float().mean()
+        stats=torch.stack((value_loss.detach(),action_loss.detach(),entropy.detach(),kl,clipfrac))
         return total,stats
 
 
@@ -87,8 +91,9 @@ class PPO():
         else:
             advantages = (advantages - advantages.mean()) / (advantages.std(unbiased=advantages.numel()>1) + 1e-5)
 
-        metrics = torch.zeros(4, device=advantages.device)
+        metrics = torch.zeros(5, device=advantages.device)
         count = 0
+        grad_norms = []
 
 
         self.last_epochs=0
@@ -109,7 +114,7 @@ class PPO():
                     self.optimizer.zero_grad(set_to_none=True)
                     loss,stats=self._loss(sample)
                     loss.backward()
-                    nn.utils.clip_grad_norm_(self.params,self.max_grad_norm)
+                    grad_norms.append(nn.utils.clip_grad_norm_(self.params,self.max_grad_norm).detach())
                     self.optimizer.step()
                 metrics += stats
                 count += 1
@@ -131,6 +136,9 @@ class PPO():
         if not torch.isfinite(result).all():
             raise RuntimeError('Non-finite PPO loss; no checkpoint written for this update')
         self.last_kl=float(result[3])
+        self.last_clipfrac=float(result[4])
+        # pre-clipping global gradient norm, averaged over minibatches
+        self.last_grad_norm=float(torch.stack(grad_norms).mean()) if grad_norms else float('nan')
         if self.adaptive_kl:
             for group in self.optimizer.param_groups:
                 lr=group['lr']

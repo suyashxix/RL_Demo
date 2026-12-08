@@ -36,6 +36,13 @@ def load_weights(path,device,*,gst_metadata=False):
             version=tuple(map(int,torch.__version__.split('+')[0].split('.')[:2]))
             if version>=(2,6):
                 allowed.append((scalar,'numpy.core.multiarray.scalar'))
+            else:
+                # PyTorch <2.6 keys the allowlist by obj.__module__/__name__ only: expose the NumPy 2
+                # scalar constructor under its NumPy 1.x qualified name (still a restricted load)
+                def alias(*args):
+                    return scalar(*args)
+                alias.__module__,alias.__name__,alias.__qualname__='numpy.core.multiarray','scalar','scalar'
+                allowed.append(alias)
         with torch.serialization.safe_globals(allowed):
             return torch.load(path,map_location=device,**kwargs)
     return torch.load(path,map_location=device,**kwargs)
