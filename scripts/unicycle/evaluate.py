@@ -172,8 +172,12 @@ def run_episodes(envs, base, act_fn, episodes, num_envs, keep_traj):
 
 def evaluate_nn(actor_critic, cfg, env_name, episodes, phase='test', num_envs=16, device='cpu', keep_traj=0,
                 adapter=None, stochastic=False, shield=False, predictive=None, seed_offset=0,
-                noise=0., delay=0, audit=False, risk_attention=0., risk_residual=None):
+                noise=0., delay=0, audit=False, risk_attention=0., risk_residual=None, gst_side=False):
     envs, base = make_envs(env_name, cfg, num_envs, seed_offset, phase, device)
+    side = None
+    if gst_side:
+        from gst_side import GSTSide
+        side = GSTSide(cfg, num_envs, device)
     if actor_critic is not None:
         actor_critic.base.nenv = num_envs
         actor_critic.base.risk_attention_weight = risk_attention
@@ -225,13 +229,19 @@ def evaluate_nn(actor_critic, cfg, env_name, episodes, phase='test', num_envs=16
             if planner is not None:
                 robots = x['robot_node'].cpu().numpy()
                 edges = x['spatial_edges'].cpu().numpy()
+                sigmas = x['spatial_sigma'].cpu().numpy() if 'spatial_sigma' in x else None
+                if side is not None:
+                    # The policy above saw its own observation; only the planner sees GST forecasts.
+                    side.observe(base.envs, edges, robots)
+                    edges, sigmas = side.forecast(edges, robots)
                 selected = []
                 snapshots = []
                 for i, env in enumerate(base.envs):
                     if hasattr(planner, 'prepare'):
                         planner.prepare(env)  # simulation-only ground truth, outside the timed call
                     start = perf_counter()
-                    chosen = planner.select(proposals[i], robots[i], edges[i], env.unicycle_cmd, env.actuator)
+                    extra = {} if sigmas is None or predictive is None else {'sigma': sigmas[i]}
+                    chosen = planner.select(proposals[i], robots[i], edges[i], env.unicycle_cmd, env.actuator, **extra)
                     planner_ms.append(1e3 * (perf_counter() - start))
                     selected.append(chosen)
                     if audit:
@@ -246,9 +256,11 @@ def evaluate_nn(actor_critic, cfg, env_name, episodes, phase='test', num_envs=16
             return action, state
         if actor_critic is not None:
             state['m'] = torch.tensor([[0.0] if d else [1.0] for d in x], dtype=torch.float32, device=device)
-        for history, done in zip(histories, x):
+        for i, (history, done) in enumerate(zip(histories, x)):
             if done:
                 history.clear()
+                if side is not None:
+                    side.reset_lane(i)
         return state
 
     if actor_critic is not None:
@@ -325,6 +337,10 @@ def main():
                          'intent: planner-only knowing current goals and speeds but not interactions')
     ap.add_argument('--horizon', type=float, default=2.5)
     ap.add_argument('--uncertainty', type=float, default=0.035)
+    ap.add_argument('--gst-side', action='store_true',
+                    help='predictive planners use GST forecasts; the policy keeps its constant-velocity observation')
+    ap.add_argument('--sigma-scale', type=float, default=0.,
+                    help='predictive planners: add this many GST 1-sigma forecast spreads to the clearance margin')
     ap.add_argument('--seed-offset', type=int, default=0)
     ap.add_argument('--track-noise', type=float, default=0.)
     ap.add_argument('--track-delay', type=int, default=0, help='pedestrian sensor delay in control ticks')
@@ -347,6 +363,11 @@ def main():
         ap.error('Seed panel must stay within the chosen validation or held-out block')
     if not (a.run or a.baseline or a.predictive in ('planner', 'oracle', 'intent')):
         ap.error('Provide --run, --baseline or --predictive planner/oracle')
+    if a.gst_side and (a.pred == 'gst' or a.predictive in (None, 'oracle', 'intent')):
+        ap.error('--gst-side feeds a forecast-based --predictive controller next to a constant-velocity observation')
+    if a.sigma_scale and (a.sigma_scale < 0 or not (a.pred == 'gst' or a.gst_side)
+                          or a.predictive in (None, 'oracle', 'intent')):
+        ap.error('--sigma-scale needs GST forecasts (--pred gst or --gst-side) and a forecast-based --predictive controller')
     if a.predictive in ('oracle', 'intent') and (a.num_envs != 1 or a.track_noise or a.track_delay or a.audit):
         ap.error('Oracle forecasts need one lane (shared goal-change RNG) and no observation perturbations')
     if a.baseline and (a.predictive or a.track_noise or a.track_delay or a.audit):
@@ -378,6 +399,7 @@ def main():
         raise SystemExit('scenarios are defined for the corrected simulator')
     algo = dict(num_processes=a.num_envs)
     cfg, args, env_name = runcfg.build(sim_variant, stage, base_over, pred, algo, rf, cuda=not a.cpu)
+    cfg.sim.expose_gst_sigma = bool(a.sigma_scale)
     if (a.shield or a.predictive) and (a.baseline or sim_variant != 'corrected' or a.in_corrected_sim
                      or cfg.unicycle.drive != 'waffle' or cfg.unicycle.action_mode == 'legacy_raw'):
         ap.error('--shield requires a native Waffle PPO checkpoint and actuator')
@@ -405,6 +427,8 @@ def main():
         predictive = None if not a.predictive else dict(
             horizon=a.horizon, uncertainty=a.uncertainty, velocity_obstacle=a.predictive == 'vo',
             sequences=a.predictive != 'hold', adaptive=a.predictive == 'adaptive')
+        if predictive is not None and a.sigma_scale:
+            predictive['sigma_scale'] = a.sigma_scale
         if a.predictive == 'planner':
             predictive['planner_only'] = True
         if a.predictive in ('oracle', 'intent'):
@@ -418,13 +442,13 @@ def main():
         adapter = legacy_to_corrected_adapter(cfg) if a.in_corrected_sim else None
         res = evaluate_nn(actor_critic, cfg, env_name, a.episodes, a.phase, a.num_envs, device, a.traj, adapter,
                           a.stochastic, a.shield, predictive, a.seed_offset, a.track_noise, a.track_delay, a.audit,
-                          a.risk_attention, residual)
+                          a.risk_attention, residual, a.gst_side)
         label = 'planner' if actor_critic is None else '%s:%s' % (a.run, a.ckpt)
     res['meta'] = dict(label=label, stage=stage, scenario=a.scenario, sim_variant=sim_variant, pred=pred,
                        phase=a.phase, overrides=base_over, stochastic=a.stochastic, shield=a.shield,
                        predictive=a.predictive, horizon=a.horizon, uncertainty=a.uncertainty,
                        seed_offset=a.seed_offset, track_noise=a.track_noise, track_delay=a.track_delay,
-                       risk_attention=a.risk_attention, risk_residual=a.risk_residual)
+                       risk_attention=a.risk_attention, risk_residual=a.risk_residual, sigma_scale=a.sigma_scale, gst_side=a.gst_side)
     print(json.dumps(dict(res['meta'], **res['summary']), indent=1))
     if a.out:
         os.makedirs(os.path.dirname(a.out) or '.', exist_ok=True)

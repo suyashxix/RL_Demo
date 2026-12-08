@@ -35,11 +35,13 @@ def main():
     from crowd_nav.configs.config_unicycle import SCENARIOS
     overrides = {'unicycle.empty_episode_prob': 0, **SCENARIOS[a.scenario]}
     cfg, _, env_name = runcfg.build('corrected', 'D', overrides, a.pred, dict(num_processes=1), None, cuda=False)
+    cfg.sim.expose_gst_sigma = a.pred == 'gst'
     envs, base = make_envs(env_name, cfg, 1, a.seed_offset, a.phase, 'cpu')
     env = base.envs[0]
     steps = cfg.sim.predict_steps if hasattr(cfg.sim, 'predict_steps') else 5
     obs = envs.reset()
-    pending = []          # (tick_due, k, human_index, predicted_xy, robot_distance)
+    pending = []          # (tick_due, k, human_index, predicted_xy, robot_distance, sigma)
+    zscores = {k: [] for k in range(1, steps + 1)}
     errors = {k: [] for k in range(1, steps + 1)}
     near = {k: [] for k in range(1, steps + 1)}
     tick, done_episodes, seeds = 0, 0, set()
@@ -47,7 +49,8 @@ def main():
         robot = obs['robot_node'][0, 0, :2].numpy().astype(float)
         edges = obs['spatial_edges'][0].numpy().astype(float).reshape(-1, steps + 1, 2)
         truth_now = np.array([(h.px, h.py) for h in env.humans])
-        for row in edges:
+        sig = obs['spatial_sigma'][0].numpy().astype(float) if 'spatial_sigma' in obs else None
+        for r, row in enumerate(edges):
             if np.all(row[0] == 15.):
                 continue
             current = row[0] + robot
@@ -55,7 +58,8 @@ def main():
             if np.linalg.norm(truth_now[j] - current) > 1e-3:
                 continue  # not an exact current-position match (should not happen without noise)
             for k in range(1, steps + 1):
-                pending.append((tick + k, k, j, row[k] + robot, float(np.linalg.norm(row[0]))))
+                sigma = float('nan') if sig is None else float(sig[r, k - 1])
+                pending.append((tick + k, k, j, row[k] + robot, float(np.linalg.norm(row[0])), sigma))
         action = np.asarray([env.unicycle_cmd.to_action(*goal_command(env))], dtype=np.float32)
         seed = env.rand_seed
         obs, _, done, _ = envs.step(torch.as_tensor(action))
@@ -68,14 +72,16 @@ def main():
             continue
         truth = np.array([(h.px, h.py) for h in env.humans])
         keep = []
-        for due, k, j, predicted, distance in pending:
+        for due, k, j, predicted, distance, sigma in pending:
             if due == tick:
                 err = float(np.linalg.norm(predicted - truth[j]))
                 errors[k].append(err)
+                if np.isfinite(sigma) and sigma > 0:
+                    zscores[k].append(err / sigma)
                 if distance <= a.near:
                     near[k].append(err)
             else:
-                keep.append((due, k, j, predicted, distance))
+                keep.append((due, k, j, predicted, distance, sigma))
         pending = keep
     envs.close()
     dt = cfg.env.time_step
@@ -88,6 +94,13 @@ def main():
                   fde_m=float(np.mean(errors[steps])),
                   near_ade_m=float(np.mean([np.mean(near[k]) for k in near if near[k]])),
                   samples=len(errors[steps]), near_samples=len(near[steps]))
+    if any(zscores.values()):
+        # Fraction of realised positions within c sigma (sigma = larger axis std). A calibrated isotropic
+        # 2-D Gaussian gives 1 - exp(-c^2 / 2): 0.39, 0.86, 0.99 for c = 1, 2, 3.
+        result['sigma_coverage'] = {str(c): [float(np.mean(np.asarray(zscores[k]) <= c)) for k in zscores]
+                                    for c in (1, 2, 3)}
+        result['sigma_needed_90pct'] = [float(np.quantile(zscores[k], 0.9)) for k in zscores]
+        result['sigma_samples'] = [len(zscores[k]) for k in zscores]
     print(json.dumps(result, indent=1))
     if a.out:
         os.makedirs(os.path.dirname(a.out) or '.', exist_ok=True)

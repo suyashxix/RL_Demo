@@ -210,6 +210,13 @@ class VecPretextNormalize(VecEnvWrapper):
         sorted_idx = torch.argsort(hr_dist_cur, dim=1)
         # sorted_idx = sorted_idx.unsqueeze(-1).repeat(1, 1, 2*(self.config.sim.predict_steps+1))
         O['spatial_edges'] = torch.gather(O['spatial_edges'], 1, sorted_idx.unsqueeze(-1).expand_as(O['spatial_edges']))
+        sigma = None
+        if getattr(self.config.sim, 'expose_gst_sigma', False):
+            # Planner-only side channel (the policy never sees it): per-step 1-sigma forecast spread,
+            # the larger of the two axis standard deviations, NaN where GST had no valid prediction.
+            sigma = torch.maximum(out_traj[..., 2], out_traj[..., 3])
+            sigma = sigma.masked_fill(~out_mask[..., :1], float('nan'))
+            sigma = torch.gather(sigma, 1, sorted_idx.unsqueeze(-1).expand_as(sigma))
         if getattr(self.config, 'waffle_pi', False):
             O['visible_masks'] = torch.gather(O['visible_masks'], 1, sorted_idx)
 
@@ -220,6 +227,8 @@ class VecPretextNormalize(VecEnvWrapper):
              'detected_human_num': O['detected_human_num'],
 
         }
+        if sigma is not None:
+            obs['spatial_sigma'] = sigma
 
         self.last_pos = human_pos.detach()
         self.step_counter = self.step_counter + 1

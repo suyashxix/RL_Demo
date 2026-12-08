@@ -54,6 +54,20 @@ class OracleForecastTests(unittest.TestCase):
             true_human_futures(env, 4)
 
 
+class ForecastSpreadTests(unittest.TestCase):
+    def test_spread_interpolates_extrapolates_and_ignores_padding(self):
+        from scripts.unicycle.predictive import PredictiveShield
+        edges = np.array([[1., 0.] * 6, [15.] * 12, [2., 0.] * 6])
+        sigma = np.array([[.1, .2, .3, .4, .5], [9.] * 5, [np.nan] * 5])
+        times = np.array([0., .125, .25, 1.25, 2.5])
+        self.assertIsNone(PredictiveShield(.35, .25).spread(edges, sigma, times))
+        self.assertIsNone(PredictiveShield(.35, .25, sigma_scale=2.).spread(edges, None, times))
+        spread = PredictiveShield(.35, .25, sigma_scale=2.).spread(edges, sigma, times)
+        self.assertEqual(spread.shape, (2, len(times)))       # the padded row is dropped
+        np.testing.assert_allclose(spread[0], 2 * np.array([0., .05, .1, .5, 1.]))
+        np.testing.assert_array_equal(spread[1], 0.)           # no learned forecast, no extra margin
+
+
 class ManeuverBankTests(unittest.TestCase):
     def test_reverse_rows_only_when_drive_allows_reverse(self):
         from scripts.unicycle.predictive import maneuver_bank

@@ -81,7 +81,7 @@ def feasible_commands(desired, command):
 
 class PredictiveShield:
     def __init__(self, pedestrian_radius, prediction_dt, horizon=2.5, uncertainty=0.035,
-                 velocity_obstacle=False, planner_only=False, sequences=True):
+                 velocity_obstacle=False, planner_only=False, sequences=True, sigma_scale=0.):
         self.pedestrian_radius = pedestrian_radius
         self.prediction_dt = prediction_dt
         self.horizon = horizon
@@ -89,12 +89,31 @@ class PredictiveShield:
         self.velocity_obstacle = velocity_obstacle
         self.planner_only = planner_only
         self.sequences = sequences
+        self.sigma_scale = sigma_scale
 
     def forecast(self, spatial_edges, times):
         """Robot-relative pedestrian positions [human, time, xy] and optional per-pedestrian radii."""
         return pedestrian_paths(spatial_edges, times, self.prediction_dt), None
 
-    def select(self, proposed, robot_node, spatial_edges, command, actuator, audit=False):
+    def spread(self, spatial_edges, sigma, times):
+        """Clearance margin [human, time] from the predictor's 1-sigma spread, or None.
+
+        sigma holds one value per observation row and forecast step (NaN without a learned prediction).
+        It is interpolated from zero at t = 0, and grows linearly beyond the last forecast step.
+        """
+        if sigma is None or not self.sigma_scale:
+            return None
+        pts = np.asarray(spatial_edges, dtype=float).reshape(len(spatial_edges), -1, 2)
+        valid = np.all(np.isfinite(pts), axis=(1, 2)) & ~np.all(pts[:, 0] == 15.0, axis=1)
+        values = np.nan_to_num(np.asarray(sigma, dtype=float).reshape(len(spatial_edges), -1)[valid], nan=0.)
+        knots = self.prediction_dt * np.arange(values.shape[1] + 1)
+        values = np.concatenate((np.zeros((len(values), 1)), values), axis=1)
+        times = np.asarray(times)
+        inside = np.array([np.interp(np.minimum(times, knots[-1]), knots, row) for row in values])
+        beyond = values[:, -1:] * np.maximum(times / knots[-1], 1.)
+        return self.sigma_scale * np.where(times <= knots[-1], inside, beyond)
+
+    def select(self, proposed, robot_node, spatial_edges, command, actuator, audit=False, sigma=None):
         x, y, radius, gx, gy, _, theta = np.asarray(robot_node).reshape(-1)[:7]
         steps = max(1, round(self.horizon / actuator.dt))
         times = actuator.h * np.arange(steps * actuator.p.substeps + 1)
@@ -103,7 +122,10 @@ class PredictiveShield:
             return (proposed, False, {}) if audit else (proposed, False)
         # Per-pedestrian combined radius; a constant unless the forecast supplies true radii.
         body = radius + (np.full(len(humans), self.pedestrian_radius) if radii is None else radii)
+        spread = self.spread(spatial_edges, sigma, times)
         reach = command.v_max * times[-1] + body.max() + 0.06 + self.uncertainty * times[-1]
+        if spread is not None:
+            reach += spread[:, -1].max()
         if not audit and np.all(np.any((humans.min(axis=1) > reach) | (humans.max(axis=1) < -reach), axis=1)):
             return proposed, False
         goal = np.array([gx - x, gy - y])
@@ -111,6 +133,8 @@ class PredictiveShield:
         required = np.clip((np.linalg.norm(humans[:, 0], axis=-1) - body).min() - 0.005, 0., 0.06)
         moving = np.linalg.norm(humans[:, 1] - humans[:, 0], axis=-1) > 0.05 * actuator.h
         padding = self.uncertainty * moving[:, None] * times[1:]
+        if spread is not None:
+            padding = padding + spread[:, 1:]
 
         def predict(commands):
             poses = actuator.rollout(theta, commands)
@@ -183,7 +207,7 @@ class AdaptivePredictiveShield:
         self.moving = PredictiveShield(radius, prediction_dt, planner_only=True, **options)
         self.prediction_dt = prediction_dt
 
-    def select(self, proposed, robot_node, spatial_edges, command, actuator):
+    def select(self, proposed, robot_node, spatial_edges, command, actuator, sigma=None):
         humans = pedestrian_paths(spatial_edges, [0., self.prediction_dt], self.prediction_dt)
         if not len(humans):
             return proposed, False
@@ -193,7 +217,7 @@ class AdaptivePredictiveShield:
             return self.local.select(proposed, robot_node, spatial_edges, command, actuator)
         x, y, _, gx, gy, _, theta = np.asarray(robot_node).reshape(-1)[:7]
         goal = command.to_action(*goal_twist(gx - x, gy - y, theta, command.v_max, command.w_max))
-        action, _ = self.moving.select(goal, robot_node, spatial_edges, command, actuator)
+        action, _ = self.moving.select(goal, robot_node, spatial_edges, command, actuator, sigma=sigma)
         if np.allclose(copy(command)(action), copy(command)(proposed)):
             return proposed, False
         return action, True
