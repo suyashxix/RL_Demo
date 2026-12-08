@@ -27,6 +27,8 @@ def main():
     parser.add_argument('--audit', action='store_true')
     parser.add_argument('--risk-attention', type=float, default=0.)
     parser.add_argument('--risk-residual')
+    parser.add_argument('--pred', choices=('const_vel', 'gst'),
+                        help='pedestrian forecast in the observation (default: the run\'s own, else const_vel)')
     parser.add_argument('--set', action='append', default=[],
                         help='extra simulator override, e.g. unicycle.v_min=-0.22 (recorded in each JSON)')
     args = parser.parse_args()
@@ -55,10 +57,13 @@ def main():
             if record['summary']['episodes'] != args.episodes or any(
                     record['meta'].get(k, 0. if k == 'risk_attention' else None) != v
                     for k, v in settings.items()) or any(
-                    overrides.get(k, object()) != v for k, v in parse_sets(args.set).items()):
+                    overrides.get(k, object()) != v for k, v in parse_sets(args.set).items()) or (
+                    args.pred and record['meta'].get('pred') != args.pred):
                 raise SystemExit(f'Existing {output} has different settings. Choose a new tag.')
             continue
         extra = [item for override in args.set for item in ('--set', override)]
+        if args.pred:
+            extra += ['--pred', args.pred]
         command = [*controller, *SCENES[scene], '--cpu', '--set', 'unicycle.empty_episode_prob=0', *extra,
                    '--episodes', args.episodes, '--num-envs', args.num_envs, '--phase', args.phase,
                    '--seed-offset', args.seed_offset, '--horizon', args.horizon,
