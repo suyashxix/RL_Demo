@@ -50,7 +50,8 @@ class UnicyclePolicyNode(Node):
     def __init__(self, opts):
         super().__init__('crowdnav_unicycle_policy')
         self.opts = opts
-        self.runtime = UnicycleRuntime(opts.run, opts.ckpt, opts.controller, horizon=opts.horizon)
+        self.runtime = UnicycleRuntime(opts.run, opts.ckpt, opts.controller, horizon=opts.horizon,
+                                       max_v=opts.max_v, max_w=opts.max_w)
         self.odom = self.goal = None
         self.odom_at = self.scan_at = -math.inf
         self.last_scan = -math.inf
@@ -148,7 +149,7 @@ class UnicyclePolicyNode(Node):
             if time.monotonic() - start > self.opts.deadline:
                 raise RuntimeError('Control deadline exceeded')
             self.active = True
-            v_out, w_out = min(v, self.opts.max_v), float(np.clip(w, -self.opts.max_w, self.opts.max_w))
+            v_out, w_out = v, w          # already capped by the runtime
             self.publish(v_out, w_out)
             tracks = self.runtime.tracks(now)
             msg = PoseArray()
@@ -162,7 +163,7 @@ class UnicyclePolicyNode(Node):
                 self.log.write(json.dumps(dict(
                     t=now, pose=pose, twist=twist, goal=goal.tolist(), tracks=tracks.tolist(),
                     proposed=np.asarray(info['proposed']).tolist(), action=np.asarray(info['action']).tolist(),
-                    command=[v, w], published=[v_out, w_out], intervened=info['intervened'],
+                    command=list(info['command']), published=[v_out, w_out], intervened=info['intervened'],
                     compute_ms=1e3 * (time.monotonic() - start))) + '\n')
                 self.log.flush()
         except Exception as exc:

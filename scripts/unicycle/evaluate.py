@@ -137,6 +137,33 @@ def summarise(episodes, time_limit):
                 w_abs_mean=float(np.nanmean([e['w_abs_mean'] for e in episodes])))
 
 
+class PublishedCommand:
+    """Stands in for the simulator's command integrator: the env executes the command a runtime published."""
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.v_cmd = self.w_cmd = 0.
+        self.next = None
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+    def reset(self):
+        self.inner.reset()
+        self.v_cmd = self.w_cmd = 0.
+        self.next = None
+
+    def publish(self, v, w):
+        self.next = (float(v), float(w))
+
+    def __call__(self, action):
+        if self.next is None:
+            raise RuntimeError('No published command for this step')
+        self.v_cmd, self.w_cmd = self.next
+        self.next = None
+        return self.v_cmd, self.w_cmd
+
+
 def run_episodes(envs, base, act_fn, episodes, num_envs, keep_traj):
     quota = int(math.ceil(episodes / num_envs))
     rec = Recorder(num_envs, quota, keep_traj)
@@ -205,11 +232,13 @@ def evaluate_nn(actor_critic, cfg, env_name, episodes, phase='test', num_envs=16
         planner = model(cfg.humans.radius_range[1], cfg.env.time_step * base.envs[0].pred_interval, **options)
     runtimes = None
     if robot_runtime is not None:
-        # Each lane is driven by the robot control loop, fed only by simulated scans and odometry.
+        # Each lane is driven by the robot control loop, fed only by simulated scans and odometry, and
+        # executes exactly the command the runtime publishes (including any output caps).
         from runtime import UnicycleRuntime
         runtimes = [UnicycleRuntime(tracking=perception, **robot_runtime) for _ in range(num_envs)]
-        for lane, rt in zip(sensed.lanes, runtimes):
+        for lane, rt, env in zip(sensed.lanes, runtimes, base.envs):
             lane.on_scan = rt.scan
+            env.unicycle_cmd = PublishedCommand(env.unicycle_cmd)
     histories = [deque(maxlen=delay + 1) for _ in range(num_envs)]
     policy_ms, planner_ms = [], []
 
@@ -229,7 +258,8 @@ def evaluate_nn(actor_critic, cfg, env_name, episodes, phase='test', num_envs=16
                 for env, rt in zip(base.envs, runtimes):
                     r = env.robot
                     speed = r.vx * np.cos(r.theta) + r.vy * np.sin(r.theta)
-                    _, _, info = rt.control(env.global_time, (r.px, r.py, r.theta), (speed, env.last_w), (r.gx, r.gy))
+                    v, w, info = rt.control(env.global_time, (r.px, r.py, r.theta), (speed, env.last_w), (r.gx, r.gy))
+                    env.unicycle_cmd.publish(v, w)
                     actions.append(info['action'])
                     flags.append(info['intervened'])
                 state['intervened'] = flags
@@ -375,6 +405,8 @@ def main():
     ap.add_argument('--perception-config', help='JSON overrides for LidarPersonModel (implies --perception)')
     ap.add_argument('--robot-runtime', action='store_true',
                     help='drive each lane with scripts/unicycle/runtime.py (needs --perception and --run)')
+    ap.add_argument('--cap-v', type=float, help='robot runtime: published speed cap [m/s], e.g. the gate\'s 0.10')
+    ap.add_argument('--cap-w', type=float, help='robot runtime: published yaw-rate cap [rad/s], e.g. 0.5')
     ap.add_argument('--gst-side', action='store_true',
                     help='predictive planners use GST forecasts; the policy keeps its constant-velocity observation')
     ap.add_argument('--sigma-scale', type=float, default=0.,
@@ -408,6 +440,8 @@ def main():
     if a.robot_runtime and (not a.perception or not a.run or a.ckpt is None or a.gst_side or a.audit
                             or a.predictive not in (None, 'adaptive') or a.risk_residual or a.risk_attention):
         ap.error('--robot-runtime needs --run and --perception, with --shield, --predictive adaptive or plain PPO')
+    if (a.cap_v is not None or a.cap_w is not None) and not a.robot_runtime:
+        ap.error('--cap-v/--cap-w apply to --robot-runtime')
     if a.gst_side and (a.pred == 'gst' or a.predictive in (None, 'oracle', 'intent')):
         ap.error('--gst-side feeds a forecast-based --predictive controller next to a constant-velocity observation')
     if a.sigma_scale and (a.sigma_scale < 0 or not (a.pred == 'gst' or a.gst_side)
@@ -463,7 +497,7 @@ def main():
         from rl.networks.model import Policy
         from vec import InProcessVecEnv
         actor_critic = None
-        if a.predictive not in ('planner', 'oracle', 'intent'):
+        if a.predictive not in ('planner', 'oracle', 'intent') and not a.robot_runtime:
             probe = InProcessVecEnv(env_name, cfg, 1, 0, a.phase)
             actor_critic = Policy(probe.observation_space.spaces, probe.action_space, base_kwargs=args,
                                   base=cfg.robot.policy).to(device)
@@ -493,14 +527,16 @@ def main():
                           a.stochastic, a.shield, predictive, a.seed_offset, a.track_noise, a.track_delay, a.audit,
                           a.risk_attention, residual, a.gst_side, perception_model,
                           dict(run_dir=a.run, ckpt=a.ckpt, horizon=a.horizon, uncertainty=a.uncertainty,
+                               max_v=a.cap_v, max_w=a.cap_w,
                                controller='adaptive' if a.predictive == 'adaptive' else 'shield' if a.shield else 'ppo')
                           if a.robot_runtime else None)
-        label = 'planner' if actor_critic is None else '%s:%s' % (a.run, a.ckpt)
+        label = '%s:%s' % (a.run, a.ckpt) if actor_critic is not None or a.robot_runtime else 'planner'
     res['meta'] = dict(label=label, stage=stage, scenario=a.scenario, sim_variant=sim_variant, pred=pred,
                        phase=a.phase, overrides=base_over, stochastic=a.stochastic, shield=a.shield,
                        predictive=a.predictive, horizon=a.horizon, uncertainty=a.uncertainty,
                        seed_offset=a.seed_offset, track_noise=a.track_noise, track_delay=a.track_delay,
                        risk_attention=a.risk_attention, risk_residual=a.risk_residual, sigma_scale=a.sigma_scale, gst_side=a.gst_side, robot_runtime=a.robot_runtime,
+                       cap_v=a.cap_v, cap_w=a.cap_w,
                        perception=perception_model.as_dict() if a.baseline is None and a.perception else None)
     print(json.dumps(dict(res['meta'], **res['summary']), indent=1))
     if a.out:

@@ -34,7 +34,10 @@ def observation_spaces(slots=5, steps=5, node=10):
 
 class UnicycleRuntime:
     def __init__(self, run_dir, ckpt='best_val.pt', controller='shield', horizon=2.5, uncertainty=0.035,
-                 tracking=None, device='cpu'):
+                 tracking=None, device='cpu', max_v=None, max_w=None):
+        # Optional output caps (for example the safety gate's commissioning limits). The policy's own
+        # command integrator is not told about them, exactly as on the robot.
+        self.max_v, self.max_w = max_v, max_w
         from rl.networks.model import Policy
         with open(os.path.join(run_dir, 'run.json')) as handle:
             meta = json.load(handle)
@@ -52,8 +55,16 @@ class UnicycleRuntime:
         self.slots = cfg.sim.human_num
         self.rnn_sizes = (args.human_node_rnn_size, args.human_human_edge_rnn_size)
         self.io = WafflePolicyIO()
-        if abs(self.io.command.dt - cfg.env.time_step) > 1e-9:
-            raise ValueError('Control period differs from the training configuration')
+        # Command and drive models from the checkpoint's own configuration, built as the simulator builds them.
+        from crowd_sim.envs.utils.waffle_actuator import UnicycleCommand, WaffleActuator, WaffleDriveParams
+        uc = cfg.unicycle
+        self.io.command = UnicycleCommand(mode=uc.action_mode, v_min=uc.v_min, v_max=uc.v_max, w_max=uc.w_max,
+                                          dv_max=uc.dv_max, dt=cfg.env.time_step)
+        self.io.actuator = WaffleActuator(WaffleDriveParams(
+            track=uc.track, wheel_max=uc.wheel_max, v_max=uc.v_max, v_min=uc.v_min, w_max=uc.w_max,
+            delay_s=uc.delay_s, tau_s=uc.tau_s, accel_max=uc.accel_max, substeps=uc.substeps), cfg.env.time_step)
+        from scripts.unicycle.controllers import DWAShield
+        self.io.shield = DWAShield(cfg.humans.radius_range[1], cfg.env.time_step)
         if controller == 'adaptive':
             from predictive import AdaptivePredictiveShield
             self.io.shield = AdaptivePredictiveShield(cfg.humans.radius_range[1], cfg.env.time_step,
@@ -96,5 +107,10 @@ class UnicycleRuntime:
         v, w = self.io.command(selected)
         # Keep only the local command history; the next observe() supplies measured wheel speeds.
         self.io.actuator.step(0., 0., 0., v, w)
+        command = (float(v), float(w))
+        if self.max_v is not None:
+            v = min(v, self.max_v)
+        if self.max_w is not None:
+            w = max(-self.max_w, min(w, self.max_w))
         return float(v), float(w), dict(action=selected, proposed=proposed, intervened=bool(intervened),
-                                        tracks=len(tracks))
+                                        tracks=len(tracks), command=command)
