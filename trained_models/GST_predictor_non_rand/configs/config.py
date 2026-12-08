@@ -47,7 +47,7 @@ class Config(object):
     # 'truth': ground truth future traj (with info in robot's fov)
     # 'inferred': inferred future traj from GST network
     # 'none': no prediction
-    sim.predict_method = 'none'
+    sim.predict_method = 'inferred'
     # render the simulation during training or not
     sim.render = False
 
