@@ -28,6 +28,9 @@ def main():
     parser.add_argument('--risk-attention', type=float, default=0.)
     parser.add_argument('--risk-residual')
     parser.add_argument('--sigma-scale', type=float, default=0.)
+    parser.add_argument('--perception', action='store_true',
+                        help='simulated LiDAR detection and Kalman tracking instead of perfect tracks')
+    parser.add_argument('--perception-config', help='JSON overrides for the simulated detector and tracker')
     parser.add_argument('--gst-side', action='store_true',
                         help='planner uses GST forecasts while the policy keeps constant-velocity observations')
     parser.add_argument('--pred', choices=('const_vel', 'gst'),
@@ -63,7 +66,8 @@ def main():
                     overrides.get(k, object()) != v for k, v in parse_sets(args.set).items()) or (
                     args.pred and record['meta'].get('pred') != args.pred) or (
                     record['meta'].get('sigma_scale', 0.) != args.sigma_scale) or (
-                    record['meta'].get('gst_side', False) != args.gst_side):
+                    record['meta'].get('gst_side', False) != args.gst_side) or (
+                    bool(record['meta'].get('perception')) != bool(args.perception or args.perception_config)):
                 raise SystemExit(f'Existing {output} has different settings. Choose a new tag.')
             continue
         extra = [item for override in args.set for item in ('--set', override)]
@@ -73,6 +77,10 @@ def main():
             extra += ['--sigma-scale', args.sigma_scale]
         if args.gst_side:
             extra += ['--gst-side']
+        if args.perception:
+            extra += ['--perception']
+        if args.perception_config:
+            extra += ['--perception-config', args.perception_config]
         command = [*controller, *SCENES[scene], '--cpu', '--set', 'unicycle.empty_episode_prob=0', *extra,
                    '--episodes', args.episodes, '--num-envs', args.num_envs, '--phase', args.phase,
                    '--seed-offset', args.seed_offset, '--horizon', args.horizon,

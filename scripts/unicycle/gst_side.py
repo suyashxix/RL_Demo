@@ -15,7 +15,7 @@ import torch
 
 
 class GSTSide:
-    def __init__(self, config, num_envs, device='cpu', match_radius=0.6):
+    def __init__(self, config, num_envs, device='cpu', match_radius=0.6, identities=None):
         from gst_updated.scripts.wrapper.crowd_nav_interface_parallel import CrowdNavPredInterfaceMultiEnv
         from waffle_pi.checkpoints import load_gst_args
         load_path = os.path.join(os.getcwd(), config.pred.model_dir)
@@ -24,7 +24,8 @@ class GSTSide:
         self.args = load_gst_args(os.path.join(load_path, 'checkpoint', 'args.pickle'))
         self.device = torch.device(device)
         self.num_envs = num_envs
-        self.humans = config.sim.human_num + config.sim.human_num_range
+        # With tracker identities, history slots are tracker slots instead of simulator pedestrians.
+        self.humans = identities if identities else config.sim.human_num + config.sim.human_num_range
         self.predictor = CrowdNavPredInterfaceMultiEnv(load_path=load_path, device=self.device, config=self.args,
                                                        num_env=num_envs, adjacent_mask=False)
         ratio = config.data.pred_timestep / config.env.time_step
@@ -43,15 +44,31 @@ class GSTSide:
         self.frames[i].clear()
         self.rows[i] = None
 
-    def observe(self, envs, spatial_edges, robot_nodes):
-        """Record this tick's observed positions per pedestrian identity, for every lane."""
+    def observe(self, envs, spatial_edges, robot_nodes, identities=None, reused=None):
+        """Record this tick's observed positions per pedestrian identity, for every lane.
+
+        identities: optional per-lane arrays giving each observation row's tracker slot (-1 = none).
+        Without them, rows are matched to the nearest simulator pedestrian.
+        """
         for i, env in enumerate(envs):
             edges = np.asarray(spatial_edges[i], dtype=float).reshape(len(spatial_edges[i]), -1, 2)
             robot = np.asarray(robot_nodes[i], dtype=float).reshape(-1)[:2]
-            truth = np.array([(h.px, h.py) for h in env.humans], dtype=float).reshape(-1, 2)
             position = np.full((self.humans, 2), -999.)
             valid = np.zeros(self.humans, bool)
             rows = np.full(len(edges), -1)
+            if identities is not None:
+                if reused is not None and reused[i] is not None and np.any(reused[i]):
+                    # A slot now tracking a new person must not inherit the previous person's history.
+                    for _, past_valid in self.frames[i]:
+                        past_valid[np.flatnonzero(reused[i])] = False
+                for r, j in enumerate(identities[i]):
+                    if j >= 0 and not np.all(edges[r, 0] == 15.):
+                        position[j], valid[j], rows[r] = edges[r, 0] + robot, True, j
+                self.frames[i].append((position, valid))
+                del self.frames[i][:-self.buffer_len]
+                self.rows[i] = rows
+                continue
+            truth = np.array([(h.px, h.py) for h in env.humans], dtype=float).reshape(-1, 2)
             order = sorted((np.linalg.norm(truth - (row[0] + robot), axis=1).min(), r)
                            for r, row in enumerate(edges) if not np.all(row[0] == 15.) and len(truth))
             for _, r in order:

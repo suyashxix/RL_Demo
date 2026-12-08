@@ -172,12 +172,18 @@ def run_episodes(envs, base, act_fn, episodes, num_envs, keep_traj):
 
 def evaluate_nn(actor_critic, cfg, env_name, episodes, phase='test', num_envs=16, device='cpu', keep_traj=0,
                 adapter=None, stochastic=False, shield=False, predictive=None, seed_offset=0,
-                noise=0., delay=0, audit=False, risk_attention=0., risk_residual=None, gst_side=False):
+                noise=0., delay=0, audit=False, risk_attention=0., risk_residual=None, gst_side=False,
+                perception=None):
     envs, base = make_envs(env_name, cfg, num_envs, seed_offset, phase, device)
+    sensed = None
+    if perception is not None:
+        from perception import SimulatedPerception
+        sensed = SimulatedPerception(perception, num_envs, envs.observation_space.spaces['spatial_edges'].shape[0],
+                                     cfg.sim.predict_steps, cfg.env.time_step * base.envs[0].pred_interval)
     side = None
     if gst_side:
         from gst_side import GSTSide
-        side = GSTSide(cfg, num_envs, device)
+        side = GSTSide(cfg, num_envs, device, identities=perception.tracks if perception is not None else None)
     if actor_critic is not None:
         actor_critic.base.nenv = num_envs
         actor_critic.base.risk_attention_weight = risk_attention
@@ -208,6 +214,9 @@ def evaluate_nn(actor_critic, cfg, env_name, episodes, phase='test', num_envs=16
                            'human_human_edge_rnn': torch.zeros(num_envs, H + 1, actor_critic.base.human_human_edge_rnn_size, device=device)},
                         m=torch.zeros(num_envs, 1, device=device))
         if kind == 'act':
+            if sensed is not None:
+                # The policy and planners see only simulated detector and tracker output.
+                x = sensed.observe(x, base.envs)
             if noise or delay:
                 from predictive import perturb_tracks
                 x = perturb_tracks(x, base.envs, histories, noise, delay)
@@ -232,7 +241,10 @@ def evaluate_nn(actor_critic, cfg, env_name, episodes, phase='test', num_envs=16
                 sigmas = x['spatial_sigma'].cpu().numpy() if 'spatial_sigma' in x else None
                 if side is not None:
                     # The policy above saw its own observation; only the planner sees GST forecasts.
-                    side.observe(base.envs, edges, robots)
+                    if sensed is not None:
+                        side.observe(base.envs, edges, robots, sensed.identities, sensed.reused)
+                    else:
+                        side.observe(base.envs, edges, robots)
                     edges, sigmas = side.forecast(edges, robots)
                 selected = []
                 snapshots = []
@@ -261,6 +273,8 @@ def evaluate_nn(actor_critic, cfg, env_name, episodes, phase='test', num_envs=16
                 history.clear()
                 if side is not None:
                     side.reset_lane(i)
+                if sensed is not None:
+                    sensed.reset_lane(i)
         return state
 
     if actor_critic is not None:
@@ -337,6 +351,9 @@ def main():
                          'intent: planner-only knowing current goals and speeds but not interactions')
     ap.add_argument('--horizon', type=float, default=2.5)
     ap.add_argument('--uncertainty', type=float, default=0.035)
+    ap.add_argument('--perception', action='store_true',
+                    help='replace perfect tracks with simulated LiDAR detection and Kalman tracking')
+    ap.add_argument('--perception-config', help='JSON overrides for LidarPersonModel (implies --perception)')
     ap.add_argument('--gst-side', action='store_true',
                     help='predictive planners use GST forecasts; the policy keeps its constant-velocity observation')
     ap.add_argument('--sigma-scale', type=float, default=0.,
@@ -363,6 +380,10 @@ def main():
         ap.error('Seed panel must stay within the chosen validation or held-out block')
     if not (a.run or a.baseline or a.predictive in ('planner', 'oracle', 'intent')):
         ap.error('Provide --run, --baseline or --predictive planner/oracle')
+    a.perception = a.perception or bool(a.perception_config)
+    if a.perception and (a.track_noise or a.track_delay or a.baseline or a.pred == 'gst'
+                         or a.predictive in ('oracle', 'intent')):
+        ap.error('--perception replaces the noise/delay models and needs a constant-velocity observation')
     if a.gst_side and (a.pred == 'gst' or a.predictive in (None, 'oracle', 'intent')):
         ap.error('--gst-side feeds a forecast-based --predictive controller next to a constant-velocity observation')
     if a.sigma_scale and (a.sigma_scale < 0 or not (a.pred == 'gst' or a.gst_side)
@@ -440,15 +461,20 @@ def main():
             residual.load_state_dict(torch.load(a.risk_residual, map_location=device, weights_only=True))
             residual.eval()
         adapter = legacy_to_corrected_adapter(cfg) if a.in_corrected_sim else None
+        perception_model = None
+        if a.perception:
+            from perception import LidarPersonModel
+            perception_model = LidarPersonModel.load(a.perception_config)
         res = evaluate_nn(actor_critic, cfg, env_name, a.episodes, a.phase, a.num_envs, device, a.traj, adapter,
                           a.stochastic, a.shield, predictive, a.seed_offset, a.track_noise, a.track_delay, a.audit,
-                          a.risk_attention, residual, a.gst_side)
+                          a.risk_attention, residual, a.gst_side, perception_model)
         label = 'planner' if actor_critic is None else '%s:%s' % (a.run, a.ckpt)
     res['meta'] = dict(label=label, stage=stage, scenario=a.scenario, sim_variant=sim_variant, pred=pred,
                        phase=a.phase, overrides=base_over, stochastic=a.stochastic, shield=a.shield,
                        predictive=a.predictive, horizon=a.horizon, uncertainty=a.uncertainty,
                        seed_offset=a.seed_offset, track_noise=a.track_noise, track_delay=a.track_delay,
-                       risk_attention=a.risk_attention, risk_residual=a.risk_residual, sigma_scale=a.sigma_scale, gst_side=a.gst_side)
+                       risk_attention=a.risk_attention, risk_residual=a.risk_residual, sigma_scale=a.sigma_scale, gst_side=a.gst_side,
+                       perception=perception_model.as_dict() if a.baseline is None and a.perception else None)
     print(json.dumps(dict(res['meta'], **res['summary']), indent=1))
     if a.out:
         os.makedirs(os.path.dirname(a.out) or '.', exist_ok=True)
