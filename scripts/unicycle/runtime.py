@@ -10,14 +10,35 @@ optional shield or adaptive planner are the same objects used by ``evaluate.py -
 simulation results describe this code. ``reset()`` clears tracks, recurrent state and command history
 and must be called whenever a new goal starts or control is interrupted.
 """
+import importlib.util
 import json
 import os
+import sys
+import types
 
 import numpy as np
 import torch
 
 from common import ROOT  # noqa: F401
-import runcfg
+
+
+def _robot_imports():
+    """On a robot without the simulator's dependencies (rvo2, gym, pandas), import only the drive model.
+
+    The runtime needs crowd_sim/envs/utils/waffle_actuator.py but never steps the simulator. Importing it
+    normally runs crowd_sim/__init__.py and crowd_sim/envs/__init__.py, which load every simulator class.
+    Where rvo2 is installed (development and evaluation machines) nothing changes.
+    """
+    if 'crowd_sim' in sys.modules or importlib.util.find_spec('rvo2') is not None:
+        return
+    for name in ('crowd_sim', 'crowd_sim.envs', 'crowd_sim.envs.utils'):
+        package = types.ModuleType(name)
+        package.__path__ = [os.path.join(ROOT, *name.split('.'))]
+        sys.modules[name] = package
+
+
+_robot_imports()
+import runcfg  # noqa: E402
 from scripts.unicycle.deployment import WafflePolicyIO  # package import: deployment uses relative imports
 from perception import ConfirmedTracker, LidarPersonModel
 
