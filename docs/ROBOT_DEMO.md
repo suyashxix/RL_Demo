@@ -21,6 +21,26 @@ Only the safety gate ever writes `/cmd_vel`, and only when armed. Nothing else (
 
 The lab's `wafflepi-anushk-03` is run by a managed stack ("meridian", `/opt/meridian`). It owns the bringup, publishes `/cmd_vel` through `meridian_turtlebot3_bridge`, and bridges topics to another machine. Agree with whoever runs it how your controller may command the robot (for example pausing their bridge during your session) before stage 3. Never run a second `/cmd_vel` publisher alongside theirs. Do not change other users' files or the system Python.
 
+## Lab robot: through Suyash's PV relay (current plan)
+
+On `wafflepi-anushk-03`, Meridian owns `/cmd_vel`. Suyash's relay (`pv_robot_safety_relay.py`, on the robot at `127.0.0.1:18766`) serves the latest `/scan` and `/odom` and forwards velocity requests into Meridian's guarded movement socket. It clamps to 0.05 m/s and ±0.30 rad/s, refuses reverse, checks scan clearance, and stops and disarms 0.22 s after the last accepted command. `waffle_pi/relay_controller.py` runs the leg detector, tracker, policy and shield on the laptop and talks to that relay. Nothing is installed on the robot.
+
+The laptop needs only this repository's Python environment and an SSH tunnel to the relay. Suyash's own tunnel works too.
+
+```bash
+ssh -6 -N -L [::1]:18766:127.0.0.1:18766 ubuntu@wafflepi-anushk-03.local     # leave running
+python -m waffle_pi.relay_controller --goal-forward 2.5 --log shadow01.jsonl    # sensor-only: never sends a command
+```
+
+Check the log: tracks follow people, commands point to the goal, `compute_ms` is small. Driving needs Suyash's and the lab's approval for each session. Follow the handover:
+
+1. Stop the PV-STAM process. Send stop through the relay. Confirm the robot is stationary and the probe reports `motion_ready: false`. Leave the relay and tunnel running.
+2. Run the controller sensor-only (above) for a minute.
+3. Suyash arms the robot. Run with `--drive` (`python -m waffle_pi.relay_controller --goal-forward 2.5 --drive --log run01.jsonl`). It is then the only process sending commands. It sends commands only while Meridian reports `motion_ready`, repeats the latest every 0.1 s, and sends `stop` at the goal, on stale data, on any error and on exit.
+4. Confirm the disarm afterwards. Ctrl+C also sends `stop`.
+
+At the relay's caps the robot crosses a 2.5 m room in about a minute. Faster limits are a decision for Suyash and the lab owner. `--max-v`/`--max-w` only lower what the controller asks for, never the relay's caps.
+
 ## Optional: running on the Pi instead (not the current plan)
 
 Measured on `wafflepi-anushk-03` under its normal load (load average about 9 on 4 cores), one control decision took 170-220 ms, most of it in the network. That is too close to the 250 ms control period. Use this section only on a lightly loaded robot. On a laptop, the robot code needs only the repository's normal Python environment.
