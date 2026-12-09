@@ -17,22 +17,45 @@ Everything runs on the robot's Raspberry Pi (ROS 2 Humble). The laptop is only f
 
 Only the safety gate ever writes `/cmd_vel`, and only when armed. Nothing else (teleop, Nav2) may publish `/cmd_vel` while it runs.
 
+## Before anything on a shared robot
+
+The lab's `wafflepi-anushk-03` is run by a managed stack ("meridian", `/opt/meridian`). It owns the bringup, publishes `/cmd_vel` through `meridian_turtlebot3_bridge`, and bridges topics to another machine. Agree with whoever runs it how your controller may command the robot (for example pausing their bridge during your session) before stage 3. Never run a second `/cmd_vel` publisher alongside theirs. Do not change other users' files or the system Python.
+
 ## Setup on the Pi (once)
 
-Check the hardware first and note the answers: `cat /proc/device-tree/model` (a Pi 4 or newer is expected; on a Pi 3 inference may be too slow) and `echo $LDS_MODEL`.
+The robot code needs only `torch`, `scipy` and the system's `numpy` (1.21.5 on Ubuntu 22.04). The simulator packages are not needed. Copy the slim bundle (about 20 MB) from a development machine instead of cloning the whole repository:
 
 ```bash
-sudo apt install -y build-essential python3-pip git
-git clone --depth 1 -b unicycle-ppo-fix https://github.com/suyashxix/RL_Demo.git ~/crowdnav && cd ~/crowdnav
-# Keep numpy 1.x: ROS 2 Humble's compiled Python packages are built against it.
-python3 -m pip install --user "numpy<2" torch scipy gym==0.26.2 pandas "opencv-python-headless<4.11" cython
-python3 -m pip install --user --no-build-isolation ./vendor/Python-RVO2
-source /opt/ros/humble/setup.bash
+git archive --format=tar -o crowdnav_demo.tar HEAD -- arguments.py crowd_nav/__init__.py crowd_nav/configs \
+  crowd_sim/envs/utils/waffle_actuator.py rl/__init__.py rl/networks rl/ppo scripts/unicycle waffle_pi docs/ROBOT_DEMO.md \
+  unicycle_runs/takeover_20261130_empty_replay_s11/run.json unicycle_runs/takeover_20261130_empty_replay_s11/checkpoints/best_val.pt \
+  unicycle_runs/demo_capped_v010_w05_s12/run.json unicycle_runs/demo_capped_v010_w05_s12/checkpoints/best_val.pt
+scp -6 crowdnav_demo.tar ubuntu@[wafflepi-anushk-03.local]:/tmp/
+ssh -6 ubuntu@wafflepi-anushk-03.local 'mkdir -p ~/crowdnav_demo && tar -xf /tmp/crowdnav_demo.tar -C ~/crowdnav_demo && rm /tmp/crowdnav_demo.tar'
+```
+
+On the Pi, install into an isolated virtual environment, not `--user`. Packages in `~/.local` are seen by every Python process of the `ubuntu` user, including the lab's own nodes. `--system-site-packages` keeps ROS's `rclpy` and the system numpy visible. The Pi has no `ensurepip`, so pip is bootstrapped inside the environment. Check free space first: torch needs about 0.5 GB.
+
+```bash
+df -h ~
+python3 -m venv --system-site-packages --without-pip ~/crowdnav_venv
+curl -sSf https://bootstrap.pypa.io/pip/get-pip.py -o /tmp/get-pip.py && ~/crowdnav_venv/bin/python /tmp/get-pip.py --no-cache-dir && rm /tmp/get-pip.py
+echo "numpy==1.21.5" > /tmp/keep-numpy.txt
+~/crowdnav_venv/bin/python -m pip install --no-cache-dir -c /tmp/keep-numpy.txt "torch==2.1.2" "scipy==1.10.1"
+df -h ~
+```
+
+Every command below assumes this environment (the meridian values are read from its running nodes; the `ROS_DOMAIN_ID` in `~/.bashrc` is stale):
+
+```bash
+cd ~/crowdnav_demo
+source /opt/ros/humble/setup.bash && source ~/crowdnav_venv/bin/activate
+export ROS_DOMAIN_ID=30 ROS_LOCALHOST_ONLY=1 FASTRTPS_DEFAULT_PROFILES_FILE=/etc/meridian/fastdds-loopback.xml
 python3 -c "import sys; sys.path.insert(0, 'scripts/unicycle'); import runtime; \
   runtime.UnicycleRuntime('unicycle_runs/takeover_20261130_empty_replay_s11'); print('runtime ok')"
 ```
 
-Every command below assumes `cd ~/crowdnav` and `source /opt/ros/humble/setup.bash`, with the normal TurtleBot3 bringup already running.
+Because these nodes run localhost-only, watch them over SSH on the Pi (`ros2 topic echo`); a laptop will not see them directly.
 
 ## Stage 0: recordings (robot still, no policy)
 

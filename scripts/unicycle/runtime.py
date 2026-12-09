@@ -43,14 +43,25 @@ from scripts.unicycle.deployment import WafflePolicyIO  # package import: deploy
 from perception import ConfirmedTracker, LidarPersonModel
 
 
+class Box:
+    """Shape-only stand-in for gym.spaces.Box; the policy reads only the class name and the shape."""
+
+    def __init__(self, low, high, shape, dtype):
+        self.low, self.high, self.shape, self.dtype = low, high, tuple(shape), dtype
+
+
 def observation_spaces(slots=5, steps=5, node=10):
-    from waffle_pi.spaces import spaces
+    try:
+        from waffle_pi.spaces import spaces
+        space = spaces.Box
+    except ImportError:          # robot without gym or gymnasium
+        space = Box
 
     def box(shape):
-        return spaces.Box(-np.inf, np.inf, shape=shape, dtype=np.float32)
+        return space(-np.inf, np.inf, shape=shape, dtype=np.float32)
     return ({'robot_node': box((1, node)), 'temporal_edges': box((1, 2)),
              'spatial_edges': box((slots, 2 * (steps + 1))), 'detected_human_num': box((1,))},
-            spaces.Box(-np.inf, np.inf, shape=(2,), dtype=np.float32))
+            space(-np.inf, np.inf, shape=(2,), dtype=np.float32))
 
 
 class UnicycleRuntime:
