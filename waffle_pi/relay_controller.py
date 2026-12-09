@@ -28,7 +28,7 @@ import time
 
 import numpy as np
 
-from .leg_detector import LegDetectorParams, detect_people
+from .leg_detector import BackgroundMap, LegDetectorParams, detect_people, scan_points
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts' / 'unicycle'))
 
@@ -72,7 +72,10 @@ def yaw_of(q):
 class RelayController:
     def __init__(self, client, runtime, goal_offset, detector=None, laser_offset=(-0.064, 0.0),
                  drive=False, keepalive=0.1, period=0.25, stale=0.5, goal_radius=0.3, log=None,
-                 clock=time.monotonic):
+                 clock=time.monotonic, background=None, learn_seconds=0., background_range=3.5):
+        # Static-room filter: learned for learn_seconds before any control (room empty), or preloaded.
+        self.background, self.learn_seconds, self.background_range = background, learn_seconds, background_range
+        self.learning_until = None
         self.client, self.runtime = client, runtime
         self.goal_offset = np.asarray(goal_offset, dtype=float)
         self.detector = detector or LegDetectorParams()
@@ -97,14 +100,27 @@ class RelayController:
         """Odometry pose nearest a stamp (odometry runs at about twice the scan rate)."""
         return min(self.odom_history, key=lambda item: abs(item[0] - stamp_ns))[1]
 
+    def to_odom(self, points, stamp_ns):
+        x, y, yaw = self.pose_at(stamp_ns)
+        c, s = math.cos(yaw), math.sin(yaw)
+        body = np.asarray(points, dtype=float).reshape(-1, 2) + self.laser_offset   # scan -> base_footprint
+        return body @ np.array([[c, s], [-s, c]]) + [x, y]                        # base_footprint -> odom
+
+    @property
+    def learning(self):
+        return self.learning_until is not None and self.clock() < self.learning_until
+
     def on_scan(self, scan):
         ranges = [math.nan if r is None else float(r) for r in scan['ranges']]
+        if self.learning:
+            self.background.add(self.to_odom(scan_points(ranges, scan['angle_min'], scan['increment'],
+                                                         scan['range_min'], self.background_range), scan['stamp_ns']))
+            return np.empty((0, 2))
         people = detect_people(ranges, scan['angle_min'], scan['increment'], self.detector,
                                sensor_range=(scan['range_min'], scan['range_max']))
-        x, y, yaw = self.pose_at(scan['stamp_ns'])
-        c, s = math.cos(yaw), math.sin(yaw)
-        body = people + self.laser_offset                       # scan frame -> base_footprint
-        world = body @ np.array([[c, s], [-s, c]]) + [x, y]     # base_footprint -> odom
+        world = self.to_odom(people, scan['stamp_ns'])
+        if self.background is not None and len(world):
+            world = world[~self.background.near(world)]
         self.runtime.scan(scan['stamp_ns'] / 1e9, world)
         return world
 
@@ -140,6 +156,9 @@ class RelayController:
             return
         if not self.odom_history or self.odom_history[-1][0] != odom['stamp_ns']:
             self.odom_history.append((odom['stamp_ns'], self.odom_pose(odom)))
+        if self.learning_until is None and self.learn_seconds > 0:
+            self.background = self.background or BackgroundMap()
+            self.learning_until = now + self.learn_seconds
         if self.goal is None:
             x, y, yaw = self.odom_pose(odom)
             c, s = math.cos(yaw), math.sin(yaw)
@@ -148,6 +167,8 @@ class RelayController:
         if scan['stamp_ns'] != self.last_scan_stamp:
             self.last_scan_stamp = scan['stamp_ns']
             self.on_scan(scan)
+        if self.learning:
+            return                         # no decisions and no commands while the room is learned
         ready = bool(reply.get('motion_ready'))
         if self.drive and not ready and self.commanding:
             self.halt('meridian not motion_ready')
@@ -208,6 +229,9 @@ def main():
     parser.add_argument('--max-w', type=float, default=0.30, help='matches the relay cap')
     parser.add_argument('--laser-offset', type=float, nargs=2, default=(-0.064, 0.), help='base_scan in base_footprint [m]')
     parser.add_argument('--duration', type=float, default=180.)
+    parser.add_argument('--learn-background', type=float, default=10.,
+                        help='seconds to learn the empty room before control (0 disables the filter)')
+    parser.add_argument('--background-file', help='load this background map if it exists, else save the learned one')
     parser.add_argument('--drive', action='store_true', help='send commands (approved, supervised trials only)')
     parser.add_argument('--log')
     a = parser.parse_args()
@@ -216,12 +240,22 @@ def main():
     runtime = UnicycleRuntime(a.run, controller=a.controller, max_v=a.max_v, max_w=a.max_w)
     client = RelayClient(a.host, a.port)
     log = open(a.log, 'a') if a.log else None
+    background, learn = None, a.learn_background
+    if a.background_file and Path(a.background_file).exists():
+        background, learn = BackgroundMap.load(a.background_file), 0.
+        print(f'Loaded background map {a.background_file} ({len(background.cells)} cells)', flush=True)
+    elif learn > 0:
+        print(f'Learning the room for {learn:.0f} s: keep everyone out of the area', flush=True)
     controller = RelayController(client, runtime, (a.goal_forward, a.goal_left),
-                                 laser_offset=a.laser_offset, drive=a.drive, log=log)
+                                 laser_offset=a.laser_offset, drive=a.drive, log=log,
+                                 background=background, learn_seconds=learn)
     print(('DRIVING' if a.drive else 'SENSOR-ONLY (no commands)') + f' via {a.host}:{a.port}', flush=True)
     try:
         controller.run(a.duration)
     finally:
+        if a.background_file and learn > 0 and controller.background is not None:
+            controller.background.save(a.background_file)
+            print(f'Saved background map {a.background_file}', flush=True)
         print('events:', controller.events, flush=True)
         client.close()
         if log:

@@ -103,6 +103,57 @@ def detect_people(ranges, angle_min, angle_increment, params=None, sensor_range=
     return people + p.surface_offset * people / np.maximum(distance, 1e-9)
 
 
+def scan_points(ranges, angle_min, angle_increment, range_min=0., range_max=math.inf):
+    """All valid returns of a scan as points [n, 2] in the scan frame."""
+    ranges = np.asarray(ranges, dtype=float)
+    angles = angle_min + angle_increment * np.arange(len(ranges))
+    valid = np.isfinite(ranges) & (ranges > range_min) & (ranges <= range_max)
+    return np.stack((ranges[valid] * np.cos(angles[valid]), ranges[valid] * np.sin(angles[valid])), axis=1)
+
+
+class BackgroundMap:
+    """Static surfaces of a room, learned while it is empty; detections near them are ignored.
+
+    Points are stored on a ``cell`` grid in a fixed frame (odometry). ``near`` reports whether a point lies
+    within ``radius`` of any stored point. Learn it with nobody in the area: a person standing there while
+    it is learned becomes background.
+    """
+
+    def __init__(self, cell=0.05, radius=0.25):
+        self.cell, self.radius = cell, radius
+        self.cells = set()
+
+    def add(self, points):
+        for x, y in np.asarray(points, dtype=float).reshape(-1, 2):
+            self.cells.add((int(math.floor(x / self.cell)), int(math.floor(y / self.cell))))
+
+    def near(self, points):
+        points = np.asarray(points, dtype=float).reshape(-1, 2)
+        reach = int(math.ceil(self.radius / self.cell))
+        out = np.zeros(len(points), bool)
+        for k, (x, y) in enumerate(points):
+            cx, cy = int(math.floor(x / self.cell)), int(math.floor(y / self.cell))
+            out[k] = any((cx + i, cy + j) in self.cells
+                         and math.hypot((cx + i + 0.5) * self.cell - x, (cy + j + 0.5) * self.cell - y)
+                         <= self.radius + self.cell
+                         for i in range(-reach, reach + 1) for j in range(-reach, reach + 1))
+        return out
+
+    def save(self, path):
+        import json
+        with open(path, 'w') as handle:
+            json.dump({'cell': self.cell, 'radius': self.radius, 'cells': sorted(self.cells)}, handle)
+
+    @classmethod
+    def load(cls, path):
+        import json
+        with open(path) as handle:
+            data = json.load(handle)
+        background = cls(data['cell'], data['radius'])
+        background.cells = {tuple(c) for c in data['cells']}
+        return background
+
+
 def raycast(circles=(), segments=(), beams=228, angle_min=0., range_max=3.5):
     """Synthetic scan for tests: circles (x, y, r) and segments ((x1, y1), (x2, y2)); inf where nothing is hit."""
     angles = angle_min + 2 * math.pi / beams * np.arange(beams)
