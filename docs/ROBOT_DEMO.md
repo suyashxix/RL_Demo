@@ -4,7 +4,7 @@ This runs the incumbent checkpoint (`unicycle_runs/takeover_20261130_empty_repla
 
 ## What runs where
 
-Everything runs on the robot's Raspberry Pi (ROS 2 Humble). The laptop is only for watching (RViz, `ros2 topic echo`). A laptop under WSL2 cannot see the robot's ROS 2 traffic by default: enable mirrored networking (`networkingMode=mirrored` under `[wsl2]` in `%UserProfile%\.wslconfig`, then `wsl --shutdown`), allow UDP through the Windows firewall, and use the same `ROS_DOMAIN_ID` on both machines.
+Detection, tracking, the policy and the shield run on the laptop. The robot's Raspberry Pi keeps running only its existing drivers. On `wafflepi-anushk-03` the Pi is already heavily loaded by the lab's camera and bridge services, so the policy is not run there and nothing is installed on it. Its ROS graph is localhost-only and is exported by the lab's managed stack (see below) through a zenoh bridge. How a laptop subscribes to `/scan`, `/odom` and `/tf` and sends velocity commands must come from that stack's owner. The nodes below run unchanged on the laptop once those topics are available there. With a plain TurtleBot3 instead, a laptop under WSL2 needs mirrored networking (`networkingMode=mirrored` under `[wsl2]` in `%UserProfile%\.wslconfig`, then `wsl --shutdown`), UDP allowed through the Windows firewall, and the robot's `ROS_DOMAIN_ID`.
 
 ```
 /scan ──> waffle_pi.ros2_leg_detector ──> /crowdnav/person_detections (PoseArray, scan frame)
@@ -21,7 +21,9 @@ Only the safety gate ever writes `/cmd_vel`, and only when armed. Nothing else (
 
 The lab's `wafflepi-anushk-03` is run by a managed stack ("meridian", `/opt/meridian`). It owns the bringup, publishes `/cmd_vel` through `meridian_turtlebot3_bridge`, and bridges topics to another machine. Agree with whoever runs it how your controller may command the robot (for example pausing their bridge during your session) before stage 3. Never run a second `/cmd_vel` publisher alongside theirs. Do not change other users' files or the system Python.
 
-## Setup on the Pi (once)
+## Optional: running on the Pi instead (not the current plan)
+
+Measured on `wafflepi-anushk-03` under its normal load (load average about 9 on 4 cores), one control decision took 170-220 ms, most of it in the network. That is too close to the 250 ms control period. Use this section only on a lightly loaded robot. On a laptop, the robot code needs only the repository's normal Python environment.
 
 The robot code needs only `torch`, `scipy` and the system's `numpy` (1.21.5 on Ubuntu 22.04). The simulator packages are not needed. Copy the slim bundle (about 20 MB) from a development machine instead of cloning the whole repository:
 
