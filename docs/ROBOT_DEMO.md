@@ -23,8 +23,9 @@ Check the hardware first and note the answers: `cat /proc/device-tree/model` (a 
 
 ```bash
 sudo apt install -y build-essential python3-pip git
-git clone <this repository> ~/crowdnav && cd ~/crowdnav && git checkout unicycle-ppo-fix
-python3 -m pip install --user torch numpy scipy gym==0.26.2 pandas opencv-python-headless cython
+git clone --depth 1 -b unicycle-ppo-fix https://github.com/suyashxix/RL_Demo.git ~/crowdnav && cd ~/crowdnav
+# Keep numpy 1.x: ROS 2 Humble's compiled Python packages are built against it.
+python3 -m pip install --user "numpy<2" torch scipy gym==0.26.2 pandas "opencv-python-headless<4.11" cython
 python3 -m pip install --user --no-build-isolation ./vendor/Python-RVO2
 source /opt/ros/humble/setup.bash
 python3 -c "import sys; sys.path.insert(0, 'scripts/unicycle'); import runtime; \
