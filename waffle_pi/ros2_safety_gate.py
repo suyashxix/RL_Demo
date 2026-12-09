@@ -15,7 +15,7 @@ from geometry_msgs.msg import Twist, TwistStamped
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Bool
 from nav_msgs.msg import Odometry
-from .safety import safe_command,scan_coverage
+from .safety import COMMISSION_MAX_V,COMMISSION_MAX_W,HARD_MAX_V,HARD_MAX_W,safe_command,scan_coverage
 
 
 class Gate(Node):
@@ -35,6 +35,8 @@ class Gate(Node):
         self.pub = self.create_publisher(msg_type,topic,1)
         self.create_timer(0.05,self.tick)
         self.get_logger().warning('ARMED: supervised commissioning only' if args.arm else 'DRY RUN: no motor commands')
+        self.get_logger().warning('Speed caps: v<=%.2f m/s, |w|<=%.2f rad/s' % (
+            self.params.get('max_v',COMMISSION_MAX_V),self.params.get('max_w',COMMISSION_MAX_W)))
 
     def on_command(self,msg):
         self.command,self.command_at = msg,time.monotonic()
@@ -107,6 +109,13 @@ def main():
         if (any(not math.isfinite(v) or v<=0 for v in args.safety_params.values())
                 or args.safety_params['footprint']<.20 or args.safety_params['latency']<.5):
             raise ValueError("Invalid conservative stopping parameters")
+        # Optional recorded speed caps; absent means the commissioning defaults.
+        for key,hard in (('max_v',HARD_MAX_V),('max_w',HARD_MAX_W)):
+            if key in data:
+                value=float(data[key])
+                if not math.isfinite(value) or not 0<value<=hard:
+                    raise ValueError(f"{key} must be in (0, {hard}]")
+                args.safety_params[key]=value
     if args.arm and (not args.safety_calibration or data.get('supervised_validated') is not True
                       or data.get('firmware_watchdog_tested') is not True):
         raise RuntimeError("Motor output requires a separate supervised safety commissioning record")

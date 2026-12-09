@@ -96,7 +96,27 @@ python3 -m waffle_pi.ros2_safety_gate --arm --safety-calibration commissioning.j
 python3 -m waffle_pi.ros2_unicycle_policy --controller shield --enable-requests --log run01.jsonl
 ```
 
-Keep a hand on the power switch. Start with no people, then one person crossing slowly, then walking normally. The policy was trained at 0.22 m/s; at the 0.10 m/s cap it moves less than it plans to, so expect hesitant but safe behaviour. Faster demos require raising the caps inside `waffle_pi/safety.py` deliberately, after this stage works.
+Keep a hand on the power switch. Start with no people, then one person crossing slowly, then walking normally. The policy was trained at 0.22 m/s; at the 0.10 m/s cap it moves less than it plans to, so expect hesitant but safe behaviour.
+
+## Stage 5: demo speed (0.15 m/s, 1.0 rad/s)
+
+Only after stage 4 works, and only with whatever approval your lab requires for powered runs above 0.10 m/s. Add the caps to the commissioning record. The gate refuses values above 0.22 m/s or 1.82 rad/s and logs the caps in force at startup:
+
+```json
+{"schema": "waffle_safety_commissioning_v1",
+ "footprint": 0.25, "sensor_offset": 0.064, "margin": 0.15, "latency": 0.5, "braking": 0.3,
+ "max_v": 0.15, "max_w": 1.0,
+ "supervised_validated": true, "firmware_watchdog_tested": true}
+```
+
+```bash
+python3 -m waffle_pi.ros2_safety_gate --arm --safety-calibration commissioning_demo.json
+python3 -m waffle_pi.ros2_unicycle_policy --controller shield --enable-requests --max-v 0.15 --max-w 1.0 --log demo01.jsonl
+```
+
+The stopping envelope grows with speed automatically, so the gate stops for obstacles slightly farther away (about 0.55 m instead of 0.51 m with these settings). Commands that would drive the outer wheel past its limit are scaled down together, keeping the turn radius. Repeat the estop and person-next-to-robot checks at this speed before the demo.
+
+In simulation of a demo-sized room (`unicycle_results/demo_capped_compare`), the incumbent policy at 0.15 m/s and 1.0 rad/s succeeded in 95% of empty-room runs, 76% with one person crossing, 59% with two, 96% with one person standing and 50% with one person who ignores the robot. At the commissioning caps it managed 91%, 59%, 43%, 92% and 40%. If the caps must stay at 0.10 m/s and 0.5 rad/s, run `--run unicycle_runs/demo_capped_v010_w05_s12` instead, a fine-tune for those limits (96%, 70%, 54%, 93%, 43%).
 
 ## Demo scenario
 

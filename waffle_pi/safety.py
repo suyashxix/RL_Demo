@@ -7,18 +7,28 @@ import math
 from .dynamics import DriveLimits, wheels_to_twist
 
 
+# Initial commissioning caps, and the absolute limits any recorded cap may not exceed
+# (the native-unicycle policy's trained limits).
+COMMISSION_MAX_V, COMMISSION_MAX_W = 0.10, 0.50
+HARD_MAX_V, HARD_MAX_W = 0.22, 1.82
+
+
 def safe_command(v, w, ranges, range_min, range_max, *, fresh, armed,
                  estop, footprint=0.25, sensor_offset=0.064,
-                 margin=0.15, latency=0.3, braking=0.3, measured_speed=0., measured_angular=0.):
-    params = (v,w,range_min,range_max,footprint,sensor_offset,margin,latency,braking,measured_speed,measured_angular)
+                 margin=0.15, latency=0.3, braking=0.3, measured_speed=0., measured_angular=0.,
+                 max_v=COMMISSION_MAX_V, max_w=COMMISSION_MAX_W):
+    params = (v,w,range_min,range_max,footprint,sensor_offset,margin,latency,braking,measured_speed,measured_angular,
+              max_v,max_w)
     if (not fresh or not armed or estop or not all(map(math.isfinite,params))
             or range_min < 0 or range_max <= range_min
-            or min(footprint,margin,braking) <= 0 or min(sensor_offset,latency)<0):
+            or min(footprint,margin,braking) <= 0 or min(sensor_offset,latency)<0
+            or not 0 < max_v <= HARD_MAX_V or not 0 < max_w <= HARD_MAX_W):
         return 0.,0.
-    # Initial commissioning caps. Reject reverse or invalid command.
+    # Commissioning caps (defaults) or measured, recorded caps; never above the trained limits.
+    # Reject reverse or invalid command.
     if v < 0:
         return 0.,0.
-    v,w = min(v,0.10),max(-0.50,min(w,0.50))
+    v,w = min(v,max_v),max(-max_w,min(w,max_w))
     valid = []
     for x in ranges:
         if math.isfinite(x):
