@@ -25,7 +25,9 @@ class FakeRelay(socketserver.ThreadingTCPServer):
                  clutter_body=None, person_after=0.):
         super().__init__(('127.0.0.1', 0), Handler)
         self.pose, self.person_body, self.ready, self.age = pose, person_body, ready, age
-        self.clutter_body, self.person_after, self.start = clutter_body, person_after, time.monotonic()
+        # The scene clock starts at the first request, not at construction: loading the policy can
+        # take longer than person_after on a cold start.
+        self.clutter_body, self.person_after, self.start = clutter_body, person_after, None
         self.ops = []                                   # (time, request)
         self.lock = threading.Lock()
 
@@ -34,6 +36,8 @@ class FakeRelay(socketserver.ThreadingTCPServer):
         x, y, yaw = self.pose
         # Objects are fixed in the robot frame; the laser sits 0.064 m behind base_footprint.
         circles = []
+        if self.start is None:
+            self.start = time.monotonic()
         if time.monotonic() - self.start >= self.person_after:
             circles += person_legs(self.person_body[0] + 0.064, self.person_body[1])
         if self.clutter_body is not None:
