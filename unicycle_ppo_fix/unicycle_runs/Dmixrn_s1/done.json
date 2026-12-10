@@ -1,0 +1,1 @@
+{"truncated": "stopped after the validation evaluation at update 850 (408480 env steps) to free the GPU; no upward validation trend; all stage-D variants stopped at the same budget", "env_steps": 408480}

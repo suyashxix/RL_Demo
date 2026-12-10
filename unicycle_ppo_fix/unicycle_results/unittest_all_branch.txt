@@ -1,0 +1,101 @@
+Gym has been unmaintained since 2022 and does not support NumPy 2.0 amongst other critical functionality.
+Please upgrade to Gymnasium, the maintained drop-in replacement of Gym, or contact the authors of your software and request that they upgrade.
+Users of this version of Gym should be able to simply replace 'import gym' with 'import gymnasium as gym' in the vast majority of cases.
+See the migration guide at https://gymnasium.farama.org/introduction/migration_guide/ for additional information.
+...............................................................E...E..E...E...............E.
+======================================================================
+ERROR: test_waffle_gazebo_integration (unittest.loader._FailedTest.test_waffle_gazebo_integration)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_waffle_gazebo_integration
+Traceback (most recent call last):
+  File "C:\Users\Suyash\AppData\Local\Programs\Python\Python312\Lib\unittest\loader.py", line 396, in _find_test_path
+    module = self._get_module_from_name(name)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Suyash\AppData\Local\Programs\Python\Python312\Lib\unittest\loader.py", line 339, in _get_module_from_name
+    __import__(name)
+  File "C:\Users\Suyash\RL_project\RL_Demo\.claude\worktrees\ucf\tests\test_waffle_gazebo_integration.py", line 12, in <module>
+    from gazebo_sim.vector_env import GazeboVecEnv
+  File "C:\Users\Suyash\RL_project\RL_Demo\.claude\worktrees\ucf\gazebo_sim\vector_env.py", line 25, in <module>
+    from waffle_pi.tracking import Tracker,TrajectoryHistory
+  File "C:\Users\Suyash\RL_project\RL_Demo\.claude\worktrees\ucf\waffle_pi\tracking.py", line 5, in <module>
+    from scipy.optimize import linear_sum_assignment
+ModuleNotFoundError: No module named 'scipy'
+
+
+======================================================================
+ERROR: test_cpu_sets (test_waffle_hardware.Hardware.test_cpu_sets)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\Suyash\RL_project\RL_Demo\.claude\worktrees\ucf\tests\test_waffle_hardware.py", line 21, in test_cpu_sets
+    with patch('gazebo_sim.hardware.numa_nodes',return_value={0:[0,1,2,3],1:[4,5,6,7]}),patch('gazebo_sim.hardware.os.sched_getaffinity',return_value=set(range(8))),patch('gazebo_sim.hardware.shutil.which',return_value='/usr/bin/taskset'):
+                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Suyash\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1463, in __enter__
+    original, local = self.get_original()
+                      ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Suyash\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py", line 1436, in get_original
+    raise AttributeError(
+AttributeError: <module 'os' (frozen)> does not have the attribute 'sched_getaffinity'
+
+======================================================================
+ERROR: test_waffle_identify (unittest.loader._FailedTest.test_waffle_identify)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_waffle_identify
+Traceback (most recent call last):
+  File "C:\Users\Suyash\AppData\Local\Programs\Python\Python312\Lib\unittest\loader.py", line 396, in _find_test_path
+    module = self._get_module_from_name(name)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Suyash\AppData\Local\Programs\Python\Python312\Lib\unittest\loader.py", line 339, in _get_module_from_name
+    __import__(name)
+  File "C:\Users\Suyash\RL_project\RL_Demo\.claude\worktrees\ucf\tests\test_waffle_identify.py", line 3, in <module>
+    from waffle_pi.identify import fit_geometry,fit_laser,fit_detector_bins,wheel_predict,fit_wheels
+  File "C:\Users\Suyash\RL_project\RL_Demo\.claude\worktrees\ucf\waffle_pi\identify.py", line 12, in <module>
+    from scipy.optimize import least_squares
+ModuleNotFoundError: No module named 'scipy'
+
+
+======================================================================
+ERROR: test_waffle_neural_perception (unittest.loader._FailedTest.test_waffle_neural_perception)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_waffle_neural_perception
+Traceback (most recent call last):
+  File "C:\Users\Suyash\AppData\Local\Programs\Python\Python312\Lib\unittest\loader.py", line 396, in _find_test_path
+    module = self._get_module_from_name(name)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Suyash\AppData\Local\Programs\Python\Python312\Lib\unittest\loader.py", line 339, in _get_module_from_name
+    __import__(name)
+  File "C:\Users\Suyash\RL_project\RL_Demo\.claude\worktrees\ucf\tests\test_waffle_neural_perception.py", line 6, in <module>
+    from waffle_pi.neural_perception import NeuralPerception
+  File "C:\Users\Suyash\RL_project\RL_Demo\.claude\worktrees\ucf\waffle_pi\neural_perception.py", line 11, in <module>
+    from .tracking import Tracker,TrajectoryHistory
+  File "C:\Users\Suyash\RL_project\RL_Demo\.claude\worktrees\ucf\waffle_pi\tracking.py", line 5, in <module>
+    from scipy.optimize import linear_sum_assignment
+ModuleNotFoundError: No module named 'scipy'
+
+
+======================================================================
+ERROR: test_waffle_tracking (unittest.loader._FailedTest.test_waffle_tracking)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_waffle_tracking
+Traceback (most recent call last):
+  File "C:\Users\Suyash\AppData\Local\Programs\Python\Python312\Lib\unittest\loader.py", line 396, in _find_test_path
+    module = self._get_module_from_name(name)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Suyash\AppData\Local\Programs\Python\Python312\Lib\unittest\loader.py", line 339, in _get_module_from_name
+    __import__(name)
+  File "C:\Users\Suyash\RL_project\RL_Demo\.claude\worktrees\ucf\tests\test_waffle_tracking.py", line 3, in <module>
+    from waffle_pi.tracking import Tracker,TrajectoryHistory
+  File "C:\Users\Suyash\RL_project\RL_Demo\.claude\worktrees\ucf\waffle_pi\tracking.py", line 5, in <module>
+    from scipy.optimize import linear_sum_assignment
+ModuleNotFoundError: No module named 'scipy'
+
+
+----------------------------------------------------------------------
+Ran 92 tests in 6.143s
+
+FAILED (errors=5)
+No ghost version.
+new gst
+new st model
+LOADED MODEL
+device:  cpu
+

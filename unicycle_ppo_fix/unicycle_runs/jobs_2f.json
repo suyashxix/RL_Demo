@@ -1,0 +1,176 @@
+[
+ {
+  "out": "unicycle_runs/Cmixrn_s1",
+  "after": [
+   "unicycle_runs/B_s1"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "C",
+   "--seed",
+   "1",
+   "--steps",
+   "500000",
+   "--init",
+   "{best:unicycle_runs/B_s1}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10",
+   "--set",
+   "robot.visible=true",
+   "--set",
+   "unicycle.unaware_frac=0.5",
+   "--normalize-returns"
+  ]
+ },
+ {
+  "out": "unicycle_runs/Cmixrn_s2",
+  "after": [
+   "unicycle_runs/B_s2"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "C",
+   "--seed",
+   "2",
+   "--steps",
+   "500000",
+   "--init",
+   "{best:unicycle_runs/B_s2}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10",
+   "--set",
+   "robot.visible=true",
+   "--set",
+   "unicycle.unaware_frac=0.5",
+   "--normalize-returns"
+  ]
+ },
+ {
+  "out": "unicycle_runs/Cmixrn_s3",
+  "after": [
+   "unicycle_runs/B_s3"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "C",
+   "--seed",
+   "3",
+   "--steps",
+   "500000",
+   "--init",
+   "{best:unicycle_runs/B_s3}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10",
+   "--set",
+   "robot.visible=true",
+   "--set",
+   "unicycle.unaware_frac=0.5",
+   "--normalize-returns"
+  ]
+ },
+ {
+  "out": "unicycle_runs/Dmixrn_s1",
+  "after": [
+   "unicycle_runs/Cmixrn_s1"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "D",
+   "--seed",
+   "1",
+   "--steps",
+   "1000000",
+   "--init",
+   "{best:unicycle_runs/Cmixrn_s1}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10",
+   "--set",
+   "robot.visible=true",
+   "--set",
+   "unicycle.unaware_frac=0.5",
+   "--normalize-returns"
+  ]
+ },
+ {
+  "out": "unicycle_runs/Dmixrn_s2",
+  "after": [
+   "unicycle_runs/Cmixrn_s2"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "D",
+   "--seed",
+   "2",
+   "--steps",
+   "1000000",
+   "--init",
+   "{best:unicycle_runs/Cmixrn_s2}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10",
+   "--set",
+   "robot.visible=true",
+   "--set",
+   "unicycle.unaware_frac=0.5",
+   "--normalize-returns"
+  ]
+ },
+ {
+  "out": "unicycle_runs/Dmixrn_s3",
+  "after": [
+   "unicycle_runs/Cmixrn_s3"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "D",
+   "--seed",
+   "3",
+   "--steps",
+   "1000000",
+   "--init",
+   "{best:unicycle_runs/Cmixrn_s3}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10",
+   "--set",
+   "robot.visible=true",
+   "--set",
+   "unicycle.unaware_frac=0.5",
+   "--normalize-returns"
+  ]
+ }
+]

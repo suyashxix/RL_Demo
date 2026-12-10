@@ -1,0 +1,530 @@
+[
+ {
+  "out": "unicycle_runs/B_s1",
+  "after": [
+   "unicycle_runs/A_corr_s1"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "B",
+   "--seed",
+   "1",
+   "--steps",
+   "300000",
+   "--init",
+   "{best:unicycle_runs/A_corr_s1}",
+   "--eval-interval",
+   "25",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/B_s2",
+  "after": [
+   "unicycle_runs/A_corr_s2"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "B",
+   "--seed",
+   "2",
+   "--steps",
+   "300000",
+   "--init",
+   "{best:unicycle_runs/A_corr_s2}",
+   "--eval-interval",
+   "25",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/B_s3",
+  "after": [
+   "unicycle_runs/A_corr_s3"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "B",
+   "--seed",
+   "3",
+   "--steps",
+   "300000",
+   "--init",
+   "{best:unicycle_runs/A_corr_s3}",
+   "--eval-interval",
+   "25",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/C_s1",
+  "after": [
+   "unicycle_runs/B_s1"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "C",
+   "--seed",
+   "1",
+   "--steps",
+   "500000",
+   "--init",
+   "{best:unicycle_runs/B_s1}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/C_s2",
+  "after": [
+   "unicycle_runs/B_s2"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "C",
+   "--seed",
+   "2",
+   "--steps",
+   "500000",
+   "--init",
+   "{best:unicycle_runs/B_s2}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/C_s3",
+  "after": [
+   "unicycle_runs/B_s3"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "C",
+   "--seed",
+   "3",
+   "--steps",
+   "500000",
+   "--init",
+   "{best:unicycle_runs/B_s3}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/C_w024_s1",
+  "after": [
+   "unicycle_runs/B_s1"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "C",
+   "--seed",
+   "1",
+   "--steps",
+   "500000",
+   "--init",
+   "{best:unicycle_runs/B_s1}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10",
+   "--set",
+   "unicycle.w_max=0.24"
+  ]
+ },
+ {
+  "out": "unicycle_runs/C_w024_s2",
+  "after": [
+   "unicycle_runs/B_s2"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "C",
+   "--seed",
+   "2",
+   "--steps",
+   "500000",
+   "--init",
+   "{best:unicycle_runs/B_s2}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10",
+   "--set",
+   "unicycle.w_max=0.24"
+  ]
+ },
+ {
+  "out": "unicycle_runs/C_w024_s3",
+  "after": [
+   "unicycle_runs/B_s3"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "C",
+   "--seed",
+   "3",
+   "--steps",
+   "500000",
+   "--init",
+   "{best:unicycle_runs/B_s3}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10",
+   "--set",
+   "unicycle.w_max=0.24"
+  ]
+ },
+ {
+  "out": "unicycle_runs/C_raw_s1",
+  "after": [
+   "unicycle_runs/B_s1"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "C",
+   "--seed",
+   "1",
+   "--steps",
+   "500000",
+   "--init",
+   "{best:unicycle_runs/B_s1}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10",
+   "--set",
+   "unicycle.action_mode=\"legacy_raw\""
+  ]
+ },
+ {
+  "out": "unicycle_runs/C_raw_s2",
+  "after": [
+   "unicycle_runs/B_s2"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "C",
+   "--seed",
+   "2",
+   "--steps",
+   "500000",
+   "--init",
+   "{best:unicycle_runs/B_s2}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10",
+   "--set",
+   "unicycle.action_mode=\"legacy_raw\""
+  ]
+ },
+ {
+  "out": "unicycle_runs/C_raw_s3",
+  "after": [
+   "unicycle_runs/B_s3"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "C",
+   "--seed",
+   "3",
+   "--steps",
+   "500000",
+   "--init",
+   "{best:unicycle_runs/B_s3}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10",
+   "--set",
+   "unicycle.action_mode=\"legacy_raw\""
+  ]
+ },
+ {
+  "out": "unicycle_runs/C_tb2_s1",
+  "after": [
+   "unicycle_runs/B_s1"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "C",
+   "--seed",
+   "1",
+   "--steps",
+   "500000",
+   "--init",
+   "{best:unicycle_runs/B_s1}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10",
+   "--set",
+   "unicycle.drive=\"tb2_legacy\""
+  ]
+ },
+ {
+  "out": "unicycle_runs/C_tb2_s2",
+  "after": [
+   "unicycle_runs/B_s2"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "C",
+   "--seed",
+   "2",
+   "--steps",
+   "500000",
+   "--init",
+   "{best:unicycle_runs/B_s2}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10",
+   "--set",
+   "unicycle.drive=\"tb2_legacy\""
+  ]
+ },
+ {
+  "out": "unicycle_runs/C_tb2_s3",
+  "after": [
+   "unicycle_runs/B_s3"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "C",
+   "--seed",
+   "3",
+   "--steps",
+   "500000",
+   "--init",
+   "{best:unicycle_runs/B_s3}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10",
+   "--set",
+   "unicycle.drive=\"tb2_legacy\""
+  ]
+ },
+ {
+  "out": "unicycle_runs/D_s1",
+  "after": [
+   "unicycle_runs/C_s1"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "D",
+   "--seed",
+   "1",
+   "--steps",
+   "1000000",
+   "--init",
+   "{best:unicycle_runs/C_s1}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/D_s2",
+  "after": [
+   "unicycle_runs/C_s2"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "D",
+   "--seed",
+   "2",
+   "--steps",
+   "1000000",
+   "--init",
+   "{best:unicycle_runs/C_s2}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/D_s3",
+  "after": [
+   "unicycle_runs/C_s3"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "D",
+   "--seed",
+   "3",
+   "--steps",
+   "1000000",
+   "--init",
+   "{best:unicycle_runs/C_s3}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/Dgst_s1",
+  "after": [
+   "unicycle_runs/C_s1"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "D",
+   "--pred",
+   "gst",
+   "--seed",
+   "1",
+   "--steps",
+   "1000000",
+   "--init",
+   "{best:unicycle_runs/C_s1}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/Dgst_s2",
+  "after": [
+   "unicycle_runs/C_s2"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "D",
+   "--pred",
+   "gst",
+   "--seed",
+   "2",
+   "--steps",
+   "1000000",
+   "--init",
+   "{best:unicycle_runs/C_s2}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/Dgst_s3",
+  "after": [
+   "unicycle_runs/C_s3"
+  ],
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "D",
+   "--pred",
+   "gst",
+   "--seed",
+   "3",
+   "--steps",
+   "1000000",
+   "--init",
+   "{best:unicycle_runs/C_s3}",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ }
+]

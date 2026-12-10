@@ -1,0 +1,12 @@
+{
+ "updates": 1041,
+ "env_steps": 499680,
+ "wall_s": 2804.7464578151703,
+ "cpu_s": 2667.78125,
+ "best_val_success": 0.6458333333333334,
+ "outcomes": {
+  "Collision": 3384,
+  "ReachGoal": 2061,
+  "Timeout": 311
+ }
+}

@@ -1,0 +1,116 @@
+[
+ {
+  "out": "unicycle_runs/legD_s1",
+  "args": [
+   "--variant",
+   "legacy",
+   "--stage",
+   "D",
+   "--seed",
+   "1",
+   "--steps",
+   "1000000",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/legD_s2",
+  "args": [
+   "--variant",
+   "legacy",
+   "--stage",
+   "D",
+   "--seed",
+   "2",
+   "--steps",
+   "1000000",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/legD_s3",
+  "args": [
+   "--variant",
+   "legacy",
+   "--stage",
+   "D",
+   "--seed",
+   "3",
+   "--steps",
+   "1000000",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/Dscr_s1",
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "D",
+   "--seed",
+   "1",
+   "--steps",
+   "1000000",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/Dscr_s2",
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "D",
+   "--seed",
+   "2",
+   "--steps",
+   "1000000",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ },
+ {
+  "out": "unicycle_runs/Dscr_s3",
+  "args": [
+   "--variant",
+   "corrected",
+   "--stage",
+   "D",
+   "--seed",
+   "3",
+   "--steps",
+   "1000000",
+   "--eval-interval",
+   "50",
+   "--eval-episodes",
+   "48",
+   "--log-interval",
+   "10"
+  ]
+ }
+]

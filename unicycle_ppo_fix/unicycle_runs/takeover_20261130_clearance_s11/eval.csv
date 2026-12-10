@@ -1,0 +1,2 @@
+update,env_steps,episodes,success,collision,timeout,nav_time,path_len,path_ratio,intrusion,min_gap,pedestrian_induced_collision,v_mean,w_abs_mean,moving_success,moving_collision,moving_timeout,static_success,static_collision,static_timeout
+25,12480,96,0.59375,0.40625,0.0,23.521929824561404,4.896884684880643,1.129497806969742,0.06429230213508784,0.1372680502211748,0.2916666666666667,0.19984148969493343,0.26097231930053466,0.6041666666666666,0.3958333333333333,0.0,0.5833333333333334,0.4166666666666667,0.0

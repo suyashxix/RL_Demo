@@ -1,0 +1,157 @@
+{
+ "cli": {
+  "variant": "corrected",
+  "stage": "A",
+  "set": [],
+  "pred": "const_vel",
+  "seed": 1,
+  "steps": 150000.0,
+  "out": "unicycle_runs/A_world_s1",
+  "num_processes": 16,
+  "num_steps": 30,
+  "num_mini_batch": 2,
+  "ppo_epoch": 5,
+  "lr": 4e-05,
+  "entropy_coef": 0.0,
+  "clip_param": 0.2,
+  "robot_frame": "off",
+  "time_limit_bootstrap": "auto",
+  "init": null,
+  "log_interval": 5,
+  "eval_interval": 20,
+  "eval_episodes": 48,
+  "save_interval": 100,
+  "stop_success": 0.0,
+  "cpu": false,
+  "threads": 1
+ },
+ "env_name": "CrowdSimPred-v0",
+ "robot_frame_obs": false,
+ "proper_time_limits": true,
+ "algo": {
+  "num_processes": 16,
+  "num_steps": 30,
+  "num_mini_batch": 2,
+  "ppo_epoch": 5,
+  "clip_param": 0.2,
+  "value_loss_coef": 0.5,
+  "entropy_coef": 0.0,
+  "lr": 4e-05,
+  "eps": 1e-05,
+  "max_grad_norm": 0.5,
+  "gamma": 0.99,
+  "gae_lambda": 0.95
+ },
+ "config": {
+  "env": {
+   "time_limit": 50,
+   "time_step": 0.25,
+   "val_size": 100,
+   "test_size": 500,
+   "randomize_attributes": true,
+   "num_processes": 16,
+   "record": false,
+   "load_act": false,
+   "use_wrapper": false
+  },
+  "reward": {
+   "success_reward": 10,
+   "collision_penalty": -20,
+   "discomfort_dist": 0.25,
+   "discomfort_penalty_factor": 10,
+   "gamma": 0.99
+  },
+  "sim": {
+   "circle_radius": 4.0,
+   "arena_size": 4.0,
+   "human_num": 1,
+   "human_num_range": 0,
+   "predict_steps": 5,
+   "predict_method": "const_vel",
+   "render": false
+  },
+  "humans": {
+   "visible": true,
+   "policy": "orca",
+   "radius": 0.3,
+   "v_pref": 0.55,
+   "sensor": "coordinates",
+   "FOV": 2.0,
+   "random_goal_changing": true,
+   "goal_change_chance": 0.5,
+   "end_goal_changing": true,
+   "end_goal_change_chance": 1.0,
+   "random_radii": false,
+   "random_v_pref": false,
+   "random_unobservability": false,
+   "unobservable_chance": 0.3,
+   "random_policy_changing": false,
+   "v_pref_range": [
+    0.3,
+    0.8
+   ],
+   "radius_range": [
+    0.25,
+    0.35
+   ]
+  },
+  "robot": {
+   "visible": false,
+   "policy": "selfAttn_merge_srnn",
+   "radius": 0.25,
+   "v_pref": 0.22,
+   "sensor": "coordinates",
+   "FOV": 2.0,
+   "sensor_range": 4.0
+  },
+  "action_space": {
+   "kinematics": "unicycle"
+  },
+  "unicycle": {
+   "model": "waffle",
+   "drive": "waffle",
+   "reward_after_move": true,
+   "reset_command": true,
+   "allow_infeasible": false,
+   "action_mode": "delta_v",
+   "v_max": 0.22,
+   "v_min": 0.0,
+   "w_max": 1.82,
+   "dv_max": 0.11,
+   "track": 0.287,
+   "wheel_max": 0.2667,
+   "delay_s": 0.1,
+   "tau_s": 0.15,
+   "accel_max": 0.0,
+   "substeps": 5,
+   "obs_extras": true,
+   "goal_radius": 0.3,
+   "progress_factor": 3.0,
+   "spin_penalty": 1.0,
+   "back_penalty": 2.0,
+   "start_radius": 3.0,
+   "goal_box": 3.0,
+   "goal_dist": [
+    2.0,
+    6.0
+   ],
+   "human_spawn_clearance": 1.0,
+   "spawn_noise": 1.0,
+   "static_human_frac": 0.0,
+   "parked_humans": true
+  },
+  "orca": {
+   "neighbor_dist": 10,
+   "safety_space": 0.15,
+   "time_horizon": 5,
+   "time_horizon_obst": 5
+  },
+  "pred": {
+   "model_dir": "gst_updated/results/100-gumbel_social_transformer-faster_lstm-lr_0.001-init_temp_0.5-edge_head_0-ebd_64-snl_1-snh_8-seed_1000_rand/sj"
+  },
+  "stage": "A"
+ },
+ "overrides": {},
+ "torch": "2.5.1+cu121",
+ "device": "cuda:0"
+}
