@@ -1,5 +1,7 @@
 # Unicycle PPO handoff
 
+> Continued in [docs/HANDOFF_UNICYCLE_DEMO.md](docs/HANDOFF_UNICYCLE_DEMO.md): reproduction checks, forecasting and perception studies, the laptop controller for the lab robot's PV relay, demo predictions and next steps.
+
 Source snapshot: branch unicycle-ppo-fix, commit 8ff41c88d5a9cf341da9f059840be411fb944783. This folder is a source snapshot with selected weights and experiment evidence. Run commands from this folder. The original README describes upstream projects and their separate requirements.
 
 ## Setup
