@@ -159,3 +159,6 @@ Part of the code is based on the following repositories:
 
 ## Contact
 If you have any questions or find any bugs, please feel free to open an issue or pull request.
+## Meridian laptop-to-robot inference adapter
+
+See docs/CROWDNAV_UNICYCLE_HARDWARE_ADAPTER.md for the original PPO hardware adapter, relay protocol, safety limits, commands, and measured limitations.
